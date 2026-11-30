@@ -32,6 +32,19 @@ export default function TruckersToPay({ onClose, onPaid }) {
   const [emailOn, setEmailOn]   = useState(true);  // email each paid trucker a receipt
   const [emails, setEmails]     = useState({});    // trucker name → email (from their vendor record, editable)
 
+  // Payment note on one bill (e.g. "pay to driver's personal account …"); blank clears it
+  const editPayNote = async (b) => {
+    const v = window.prompt(`Payment note for #${b.orderRef || ""} (${b.vendor}) — blank to clear:`, b.payNote || "");
+    if (v === null) return;
+    try {
+      const r = await fetch(`${API}/api/expenses/${b._id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payNote: v }),
+      });
+      if (!r.ok) throw new Error((await r.json()).error || "Failed");
+      setRows(rs => rs.map(x => x._id === b._id ? { ...x, payNote: v.trim() } : x));
+    } catch (e) { window.alert("Couldn't save the note: " + e.message); }
+  };
+
   const load = async () => {
     setLoading(true);
     try {
@@ -158,7 +171,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
     const body = ticked.map(g => `
       <h3>${esc(g.vendor)} — ${esc(fmt$(g.owed))} <span>(${g.bills.length} unit${g.bills.length === 1 ? "" : "s"})</span></h3>
       <table><tr><th></th><th>Order</th><th>Vehicle</th><th>VIN</th><th>Pickup</th><th>Billed</th><th>Owed</th></tr>
-      ${g.bills.map(b => `<tr><td>☐</td><td>${esc(b.orderRef)}</td><td>${esc(b.vehicle)}</td><td>${esc(b.vin.slice(-6))}</td>
+      ${g.bills.map(b => `<tr><td>☐</td><td>${esc(b.orderRef)}</td><td>${esc(b.vehicle)}${b.payNote ? `<div style="color:#b45309;font-weight:600">📝 ${esc(b.payNote)}</div>` : ""}</td><td>${esc(b.vin.slice(-6))}</td>
         <td>${esc(b.pickup)}</td><td>${esc(fmtDate(b.date))}</td><td>${esc(fmt$(b.owed))}${b.status === "partial" ? " (bal.)" : ""}</td></tr>`).join("")}
       </table>`).join("");
     const units = ticked.reduce((s, g) => s + g.bills.length, 0);
@@ -240,6 +253,16 @@ export default function TruckersToPay({ onClose, onPaid }) {
                                 {b.category}
                               </span>
                             )}
+                            {b.payNote && (
+                              <div style={{ marginTop: 3, fontSize: 12, fontWeight: 600, padding: "3px 7px", borderRadius: 4, background: "rgba(245,158,11,0.16)", color: "#b45309", whiteSpace: "pre-wrap" }}>
+                                📝 {b.payNote}
+                              </div>
+                            )}
+                            <button onClick={e => { e.stopPropagation(); editPayNote(b); }}
+                              title="Payment note — e.g. pay the driver's personal account"
+                              style={{ marginLeft: b.payNote ? 0 : 6, marginTop: b.payNote ? 3 : 0, fontSize: 11, padding: "1px 7px", borderRadius: 4, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", cursor: "pointer" }}>
+                              {b.payNote ? "✏️ edit note" : "📝 note"}
+                            </button>
                             {(b.flags || []).map((f, i) => (
                               <div key={i} style={{ marginTop: 3, fontSize: 11, fontWeight: 600, padding: "2px 6px", borderRadius: 4, display: "inline-block", marginRight: 4,
                                 background: f.level === "stop" ? "rgba(239,68,68,0.14)" : "rgba(245,158,11,0.14)", color: f.level === "stop" ? "#dc2626" : "#b45309" }}>

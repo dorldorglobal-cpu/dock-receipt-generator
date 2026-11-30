@@ -291,10 +291,10 @@ router.get("/to-pay", async (req, res) => {
     const { normVendorName } = require("../utils/vendorMatch");
     const open = { status: { $in: ["unpaid", "partial"] } };
     const towing = await Expense.find({ ...open, category: "Towing / Transport" })
-      .select("_id vendor amount paidAmount status orderRef orderId date invoiceNumber description toPay category").lean();
+      .select("_id vendor amount paidAmount status orderRef orderId date invoiceNumber description toPay category payNote").lean();
     const truckers = new Set(towing.map(b => normVendorName(b.vendor)).filter(Boolean));
     const others = (await Expense.find({ ...open, category: { $ne: "Towing / Transport" }, vendor: { $nin: ["", null] } })
-      .select("_id vendor amount paidAmount status orderRef orderId date invoiceNumber description toPay category").lean())
+      .select("_id vendor amount paidAmount status orderRef orderId date invoiceNumber description toPay category payNote").lean())
       .filter(b => truckers.has(normVendorName(b.vendor)));
     const bills = [...towing, ...others].sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
     const { checkBills } = require("../utils/billChecks");
@@ -323,6 +323,7 @@ router.get("/to-pay", async (req, res) => {
         status:        b.status,
         owed:          b.status === "partial" ? Math.max(b.amount - (b.paidAmount || 0), 0) : b.amount,
         toPay:         !!b.toPay,
+        payNote:       b.payNote || "",
         flags:         flagsById.get(String(b._id)) || [],   // possible duplicate, canceled order, high price …
       };
     }));
@@ -812,8 +813,10 @@ router.post("/bulk-pay", upload.array("proof", 10), async (req, res) => {
 // ── PATCH /api/expenses/:id — lightweight field update (e.g. assign orderRef) ─
 router.patch("/:id", express.json(), async (req, res) => {
   try {
-    const { orderRef } = req.body;
+    const { orderRef, payNote } = req.body;
     const update = {};
+    // Note for whoever pays the bill (e.g. "pay driver's personal account …")
+    if (payNote !== undefined) update.payNote = String(payNote).trim().slice(0, 500);
     if (orderRef !== undefined) {
       update.orderRef = orderRef.trim();
       if (update.orderRef) {
