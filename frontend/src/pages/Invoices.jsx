@@ -430,9 +430,14 @@ export default function Invoices() {
   };
 
   // ── Summary stats ─────────────────────────────────────────────────────────
+  // Partial payments count: an unpaid invoice owes total minus what's been
+  // paid on it, and those partial payments count as collected.
+  const paidOn       = (i) => (i.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
+  const balanceOf    = (i) => Math.max(0, (i.total || 0) - paidOn(i));
+  const isPaid       = (i) => i.status?.toLowerCase() === "paid";
   const totalAmount  = invoices.reduce((s, i) => s + (i.total || 0), 0);
-  const outstanding  = invoices.filter(i => i.status?.toLowerCase() !== "paid").reduce((s, i) => s + (i.total || 0), 0);
-  const paidAmount   = invoices.filter(i => i.status?.toLowerCase() === "paid").reduce((s, i) => s + (i.total || 0), 0);
+  const outstanding  = invoices.filter(i => !isPaid(i)).reduce((s, i) => s + balanceOf(i), 0);
+  const paidAmount   = invoices.reduce((s, i) => s + (isPaid(i) ? (i.total || 0) : Math.min(paidOn(i), i.total || 0)), 0);
   // Sourced from the dedicated /overdue fetch (not the tab-filtered `invoices`
   // list) so the count stays correct no matter which status tab is active.
   const overdueCount = overdue.length;
@@ -468,7 +473,7 @@ export default function Invoices() {
           <div style={{ flex:1 }}>
             <strong style={{ color:"#f87171" }}>{overdue.length} overdue invoice{overdue.length !== 1 ? "s" : ""}</strong>
             <span style={{ color:"var(--text-secondary)", fontSize:13, marginLeft:8 }}>
-              — {f$(overdue.reduce((s,i) => s + (i.total||0), 0))} outstanding past due date
+              — {f$(overdue.reduce((s,i) => s + balanceOf(i), 0))} outstanding past due date
             </span>
           </div>
           <button onClick={() => setShowOverdue(v => !v)}
