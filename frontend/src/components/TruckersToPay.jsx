@@ -169,16 +169,17 @@ export default function TruckersToPay({ onClose, onPaid }) {
     }
     const ticked = [...byVendor.values()].map(g => ({ ...g, owed: g.bills.reduce((s, b) => s + b.owed, 0) }));
     const body = ticked.map(g => `
-      <h3>${esc(g.vendor)} — ${esc(fmt$(g.owed))} <span>(${g.bills.length} unit${g.bills.length === 1 ? "" : "s"})</span></h3>
+      <h3>${esc(g.vendor)} — ${esc(fmt$(g.owed))} <span>(${g.bills.length} unit${g.bills.length === 1 ? "" : "s"})</span>${
+        g.bills.filter(b => b.payNote).map(b => ` <em class="pn">📝 ${g.bills.length > 1 ? `#${esc(b.orderRef)}: ` : ""}${esc(b.payNote)}</em>`).join("")}</h3>
       <table><tr><th></th><th>Order</th><th>Vehicle</th><th>VIN</th><th>Pickup</th><th>Billed</th><th>Owed</th></tr>
-      ${g.bills.map(b => `<tr><td>☐</td><td>${esc(b.orderRef)}</td><td>${esc(b.vehicle)}${b.payNote ? `<div style="color:#b45309;font-weight:600">📝 ${esc(b.payNote)}</div>` : ""}</td><td>${esc(b.vin.slice(-6))}</td>
+      ${g.bills.map(b => `<tr><td>☐</td><td>${esc(b.orderRef)}</td><td>${esc(b.vehicle)}</td><td>${esc(b.vin.slice(-6))}</td>
         <td>${esc(b.pickup)}</td><td>${esc(fmtDate(b.date))}</td><td>${esc(fmt$(b.owed))}${b.status === "partial" ? " (bal.)" : ""}</td></tr>`).join("")}
       </table>`).join("");
     const units = ticked.reduce((s, g) => s + g.bills.length, 0);
     const total = ticked.reduce((s, g) => s + g.owed, 0);
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Truckers to Pay</title><style>
       body{font-family:Arial,sans-serif;font-size:12px;margin:24px;color:#111}h1{font-size:18px;margin:0 0 4px}
-      h3{font-size:14px;margin:18px 0 4px}h3 span{font-weight:normal;color:#555}table{border-collapse:collapse;width:100%}
+      h3{font-size:14px;margin:18px 0 4px}h3 span{font-weight:normal;color:#555}h3 em.pn{font-style:normal;color:#b45309;margin-left:10px;background:#fef3c7;padding:1px 6px;border-radius:4px}table{border-collapse:collapse;width:100%}
       th,td{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left}th{font-size:11px;color:#555}</style></head><body>
       <h1>Truckers to Pay</h1><div>${esc(new Date().toLocaleDateString())} · ${units} unit${units === 1 ? "" : "s"} · ${ticked.length} trucker${ticked.length === 1 ? "" : "s"} · <strong>${esc(fmt$(total))}</strong></div>${body}
       <script>window.onload=()=>window.print()</script></body></html>`);
@@ -228,7 +229,14 @@ export default function TruckersToPay({ onClose, onPaid }) {
               <div key={g.vendor} style={{ marginTop: 14, border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", background: "var(--bg-elevated)" }}>
                   <input type="checkbox" checked={allPicked} onChange={() => toggleGroup(g)} title="Select all units for this trucker" />
-                  <strong style={{ flex: 1, fontSize: 14 }}>{g.vendor}</strong>
+                  <span style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <strong style={{ fontSize: 14 }}>{g.vendor}</strong>
+                    {g.bills.filter(b => b.payNote).map(b => (
+                      <span key={b._id} style={{ fontSize: 12, fontWeight: 600, padding: "2px 8px", borderRadius: 4, background: "rgba(245,158,11,0.16)", color: "#b45309" }}>
+                        📝 {g.bills.length > 1 ? `#${b.orderRef}: ` : ""}{b.payNote}
+                      </span>
+                    ))}
+                  </span>
                   <span style={{ fontSize: 12, color: "var(--text-muted)" }}>{g.bills.length} unit{g.bills.length === 1 ? "" : "s"}</span>
                   <strong style={{ color: "#f87171", minWidth: 90, textAlign: "right" }}>{fmt$(g.owed)}</strong>
                 </div>
@@ -253,14 +261,9 @@ export default function TruckersToPay({ onClose, onPaid }) {
                                 {b.category}
                               </span>
                             )}
-                            {b.payNote && (
-                              <div style={{ marginTop: 3, fontSize: 12, fontWeight: 600, padding: "3px 7px", borderRadius: 4, background: "rgba(245,158,11,0.16)", color: "#b45309", whiteSpace: "pre-wrap" }}>
-                                📝 {b.payNote}
-                              </div>
-                            )}
                             <button onClick={e => { e.stopPropagation(); editPayNote(b); }}
-                              title="Payment note — e.g. pay the driver's personal account"
-                              style={{ marginLeft: b.payNote ? 0 : 6, marginTop: b.payNote ? 3 : 0, fontSize: 11, padding: "1px 7px", borderRadius: 4, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", cursor: "pointer" }}>
+                              title="Payment note — e.g. pay the driver's personal account (shows next to the trucker's name)"
+                              style={{ marginLeft: 6, fontSize: 11, padding: "1px 7px", borderRadius: 4, border: "1px solid var(--border)", background: "transparent", color: "var(--text-secondary)", cursor: "pointer" }}>
                               {b.payNote ? "✏️ edit note" : "📝 note"}
                             </button>
                             {(b.flags || []).map((f, i) => (
