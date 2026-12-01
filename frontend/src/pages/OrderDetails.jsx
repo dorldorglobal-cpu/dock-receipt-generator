@@ -740,7 +740,7 @@ export default function OrderDetails() {
     };
 
     try {
-      const [towingRates, oceanRates] = await Promise.all([
+      let [towingRates, oceanRates] = await Promise.all([
         ((needsTowing || needsTowingCost) && pickupCity && pol)
           ? fetch(`${API}/api/pricing?type=towing`).then(r => r.json())
           : Promise.resolve([]),
@@ -772,6 +772,13 @@ export default function OrderDetails() {
         }
       }
 
+      // Only rates of this order's own kind — a RoRo car once got the Savannah→Lagos
+      // CONTAINER per-car rate ($1,650) instead of Sallaum RoRo ($1,360)
+      const isContainer = /container/i.test(data.requestType || "");
+      const oceanRatesAll = oceanRates;
+      oceanRates = oceanRatesAll.filter(r => isContainer
+        ? String(r.requestType || "").toUpperCase() === "CONTAINER"
+        : String(r.requestType || "").toUpperCase() !== "CONTAINER");
       if ((needsOcean || needsOceanCost) && oceanRates.length) {
         // Always prefer Category 1 pricing for customer sell price
         const match =
@@ -4222,7 +4229,9 @@ export default function OrderDetails() {
                   const lookupOceanPrice = async (categoryOverride) => {
                     setOceanLooking(true);
                     try {
-                      const rates = await fetch(`${API}/api/pricing?type=ocean`).then(r => r.json());
+                      const isCont = /container/i.test(order?.requestType || "");
+                      const rates = (await fetch(`${API}/api/pricing?type=ocean`).then(r => r.json()))
+                        .filter(r => isCont ? String(r.requestType || "").toUpperCase() === "CONTAINER" : String(r.requestType || "").toUpperCase() !== "CONTAINER");
                       const pol = (oceanEditForm.pol || "").toUpperCase();
                       const pod = (oceanEditForm.pod || "").toUpperCase();
                       const sl  = (oceanEditForm.shippingLine || "").toUpperCase();
