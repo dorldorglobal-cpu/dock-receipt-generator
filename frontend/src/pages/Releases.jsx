@@ -44,7 +44,8 @@ export default function Releases() {
   }, [rows, search]);
 
   const askPreview = async (g) => {
-    const ids = g.rows.filter(r => sel[r._id]).map(r => r._id);
+    // Only ticked cars not already requested (ticks are shared with Send releases)
+    const ids = g.rows.filter(r => sel[r._id] && !r.requestedAt).map(r => r._id);
     if (!ids.length) return;
     setBusy(g.voyage); setMsg("");
     try {
@@ -92,6 +93,31 @@ export default function Releases() {
       setMsg(on ? `✅ #${r.refNumber} marked as already requested` : `#${r.refNumber} request mark removed`);
       load();
     } catch (e) { setMsg("❌ " + e.message); }
+  };
+
+  // Send the releases for every ticked car in a voyage group — one confirm, then one by one
+  const sendMany = async (g) => {
+    const rows = g.rows.filter(r => sel[r._id]);
+    if (!rows.length) return;
+    const unpaid = rows.filter(r => !r.invoicePaid);
+    const lines = rows.map(r => `#${r.refNumber} ${r.customerName}${!r.invoicePaid ? `  ⚠ NOT PAID${r.balance ? ` (${fmt$(r.balance)} due)` : ""}` : ""}${!r.customerEmail ? "  ⚠ no email" : ""}`);
+    if (!window.confirm(`Send ${rows.length} release(s) to the customers?\n\n${lines.join("\n")}${unpaid.length ? `\n\n${unpaid.length} not paid — they'll be sent anyway.` : ""}`)) return;
+    setBusy(`send-${g.voyage}`); setMsg("");
+    const ok = [], bad = [];
+    for (const r of rows) {
+      if (!r.customerEmail) { bad.push(`#${r.refNumber}: no customer email`); continue; }
+      try {
+        const res = await fetch(`${API}/api/releases/resend`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ vin: r.vin }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || "failed");
+        ok.push(`#${d.orderRef || r.refNumber}`);
+      } catch (e) { bad.push(`#${r.refNumber}: ${e.message}`); }
+    }
+    setMsg(`${ok.length ? `✅ Release sent for ${ok.join(", ")}` : ""}${bad.length ? `${ok.length ? " · " : ""}❌ ${bad.join("; ")}` : ""}`);
+    setSel(s => { const n = { ...s }; rows.forEach(r => { delete n[r._id]; }); return n; });
+    setBusy(""); load();
   };
 
   const resend = async (vinArg, row) => {
@@ -195,18 +221,26 @@ export default function Releases() {
 
       {groups.map(g => {
         const key = `${g.line}|${g.voyage}`;
-        const selectable = g.line === "SALLAUM" && g.voyage;
+        const canRequest = g.line === "SALLAUM" && g.voyage;
+        const selectable = true;   // every group can tick cars to Send releases together
         const picked = g.rows.filter(r => sel[r._id]).length;
+        const toRequest = g.rows.filter(r => sel[r._id] && !r.requestedAt).length;
         return (
           <div key={key} style={{ border: "1px solid var(--border)", borderRadius: 8, marginBottom: 18, overflow: "hidden" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", background: "var(--bg-secondary, rgba(0,0,0,0.03))", flexWrap: "wrap" }}>
               <strong>{g.line || "No line"} · {g.voyage || "no voyage"}</strong>
               <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>{g.rows.length} car{g.rows.length === 1 ? "" : "s"}</span>
-              {selectable && (
-                <button onClick={() => askPreview(g)} disabled={!picked || busy === g.voyage} style={{ ...btn("#2563eb"), opacity: picked ? 1 : 0.5 }}>
-                  {busy === g.voyage ? "…" : `Request releases (${picked})`}
+              {canRequest && (
+                <button onClick={() => askPreview(g)} disabled={!toRequest || busy === g.voyage} style={{ ...btn("#2563eb"), opacity: toRequest ? 1 : 0.5 }}
+                  title="Asks Sallaum for the ticked cars that haven't been requested yet">
+                  {busy === g.voyage ? "…" : `Request releases (${toRequest})`}
                 </button>
               )}
+              <button onClick={() => sendMany(g)} disabled={!picked || busy === `send-${g.voyage}`}
+                title="Forward the line's release email to each ticked car's customer"
+                style={{ ...btn("#16a34a"), opacity: picked ? 1 : 0.5 }}>
+                {busy === `send-${g.voyage}` ? "Sending…" : `Send releases (${picked})`}
+              </button>
               {g.line === "ACL" && <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Requested with the ACL payment email</span>}
               {g.line !== "SALLAUM" && g.line !== "ACL" && <span style={{ fontSize: 12, color: "var(--text-muted)" }}>Container / other line: forward the release yourself, then mark it sent</span>}
             </div>
