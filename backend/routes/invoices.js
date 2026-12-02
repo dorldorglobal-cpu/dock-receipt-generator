@@ -1369,3 +1369,5 @@ router.post("/:id/send", memUploadInv.array("extraFiles"), async (req, res) => {
 module.exports = router;
 module.exports.generateInvoicePdf = generateInvoicePdf;
 module.exports.generateCombinedInvoicePdf = generateCombinedInvoicePdf;module.exports.replaceInvoiceFileOnOrder = replaceInvoiceFileOnOrder;
+module.exports.recalcStatus = recalcStatus;
+module.exports.syncOrderStatus = syncOrderStatus;

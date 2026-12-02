@@ -579,26 +579,38 @@ export default function Containers() {
   const [paidBusy, setPaidBusy] = useState(false);
   const [payForm, setPayForm]   = useState(null); // { method, date, reference }
   const todayStr = () => new Date().toISOString().slice(0, 10);
-  const openPayForm = () => {
+  // partial = Record Payment (an amount, applied to the invoices in order); else Mark All Paid
+  const openPayForm = (partial = false) => {
     const unpaid = billingRows.filter(r => r.invoice && r.invoice.status !== "paid");
     if (!unpaid.length) { flash("Nothing to mark — every invoice in this load is already paid or not generated"); return; }
-    setPayForm({ method: "Wire", date: todayStr(), reference: "" });
+    setPayForm({ method: "Wire", date: todayStr(), reference: "", partial, amount: "" });
   };
+  // What each open invoice still owes, oldest invoice # first (same order the server uses)
+  const owedRows = () => billingRows
+    .filter(r => r.invoice && r.invoice.status !== "paid")
+    .map(r => ({ ref: r.refNumber, num: r.invoice.invoiceNumber,
+      owed: Math.max(0, Number(r.invoice.total || 0) - (r.invoice.payments || []).reduce((s, p) => s + Number(p.amount || 0), 0)) }))
+    .filter(x => x.owed > 0.005)
+    .sort((a, b) => String(a.num).localeCompare(String(b.num)));
   const submitPayForm = async () => {
     const load = billingLoad;
-    const { method, date, reference } = payForm;
+    const { method, date, reference, partial } = payForm;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(new Date(date).getTime())) {
       flash("❌ Enter the date as YYYY-MM-DD"); return;
     }
+    const amount = parseFloat(payForm.amount);
+    if (partial && !(amount > 0)) { flash("❌ Enter the amount received"); return; }
     setPaidBusy(true);
     try {
-      const r = await fetch(`${API}/api/container-loads/${load._id}/mark-all-paid`, {
+      const r = await fetch(`${API}/api/container-loads/${load._id}/${partial ? "record-payment" : "mark-all-paid"}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ method, date, reference }),
+        body: JSON.stringify({ method, date, reference, ...(partial ? { amount } : {}) }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || "Failed");
-      let msg = `✅ Marked ${d.paidCount} invoice(s) paid — $${d.totalRecorded.toLocaleString()} recorded`;
+      let msg = partial
+        ? `✅ $${d.totalRecorded.toLocaleString()} recorded — ${d.paidCount} invoice(s) paid in full${d.partCount ? `, ${d.partCount} part-paid` : ""}${d.unapplied > 0 ? ` · ⚠️ $${d.unapplied.toLocaleString()} more than the load owed — not applied` : ""}`
+        : `✅ Marked ${d.paidCount} invoice(s) paid — $${d.totalRecorded.toLocaleString()} recorded`;
       if (d.ordersWithoutInvoice?.length) msg += ` · ⚠️ no invoice yet for ${d.ordersWithoutInvoice.join(", ")}`;
       flash(msg);
       setPayForm(null);
@@ -2044,7 +2056,16 @@ export default function Containers() {
                   </button>
                 )}
                 {!sendResults && !billingLoading && billingRows.some(r=>r.invoice && r.invoice.status!=="paid") && (
-                  <button onClick={openPayForm} disabled={paidBusy}
+                  <button onClick={() => openPayForm(true)} disabled={paidBusy}
+                    title="Record a partial payment — applied to the invoices in order (oldest first) until it runs out"
+                    style={{ padding:"6px 12px", fontSize:12, fontWeight:600, borderRadius:8, marginRight:6,
+                      background:"rgba(37,99,235,0.12)", border:"1px solid rgba(37,99,235,0.45)",
+                      color:"#2563eb", cursor:paidBusy?"default":"pointer", opacity:paidBusy?0.6:1, whiteSpace:"nowrap" }}>
+                    💵 Record Payment
+                  </button>
+                )}
+                {!sendResults && !billingLoading && billingRows.some(r=>r.invoice && r.invoice.status!=="paid") && (
+                  <button onClick={() => openPayForm(false)} disabled={paidBusy}
                     title="Record a container-wide payment — marks every unpaid invoice in this load as paid for its remaining balance"
                     style={{ padding:"6px 12px", fontSize:12, fontWeight:600, borderRadius:8,
                       background:"rgba(22,101,52,0.18)", border:"1px solid rgba(22,101,52,0.5)",
@@ -2062,11 +2083,41 @@ export default function Containers() {
                 display:"flex", alignItems:"center", justifyContent:"center", padding:16, borderRadius:14 }}>
                 <div style={{ background:"var(--bg-card)", borderRadius:12, padding:20, width:"100%", maxWidth:380,
                   border:"1px solid var(--border)" }}>
-                  <h3 style={{ margin:"0 0 4px", fontSize:15 }}>💰 Record Container Payment</h3>
-                  <div style={{ fontSize:12, color:"var(--text-muted)", marginBottom:14 }}>
-                    Marks {billingRows.filter(r=>r.invoice && r.invoice.status!=="paid").length} unpaid invoice(s) in
-                    {" "}"{billingLoad.name}" as paid, each for its remaining balance.
-                  </div>
+                  <h3 style={{ margin:"0 0 4px", fontSize:15 }}>{payForm.partial ? "💵 Record Payment" : "💰 Mark All Paid"}</h3>
+                  {payForm.partial ? (() => {
+                    const rows = owedRows();
+                    const due = rows.reduce((s, x) => s + x.owed, 0);
+                    let left = Math.round((parseFloat(payForm.amount) || 0) * 100);
+                    const plan = rows.map(x => { const o = Math.round(x.owed * 100); const p = Math.min(o, Math.max(left, 0)); left -= p; return { ...x, pay: p / 100, rest: (o - p) / 100 }; });
+                    return (
+                      <>
+                        <div style={{ fontSize:12, color:"var(--text-muted)", marginBottom:10 }}>
+                          Applied to the invoices in order, oldest first, until it runs out. "{billingLoad.name}" owes ${due.toLocaleString(undefined,{minimumFractionDigits:2})}.
+                        </div>
+                        <label style={{ fontSize:12, fontWeight:600, display:"block", marginBottom:4 }}>Amount received</label>
+                        <input type="number" step="0.01" autoFocus value={payForm.amount} onChange={e=>setPayForm(f=>({...f, amount:e.target.value}))}
+                          placeholder="e.g. 3600"
+                          style={{ width:"100%", padding:"7px 10px", borderRadius:7, border:"1px solid var(--border)",
+                            background:"var(--bg-input, var(--bg-card))", color:"var(--text)", marginBottom:8, fontSize:14, fontWeight:600 }} />
+                        {parseFloat(payForm.amount) > 0 && (
+                          <div style={{ fontSize:12, marginBottom:12, border:"1px solid var(--border)", borderRadius:7, padding:"6px 8px" }}>
+                            {plan.map(x => (
+                              <div key={x.num} style={{ display:"flex", justifyContent:"space-between", gap:8, color: x.pay ? "var(--text)" : "var(--text-muted)" }}>
+                                <span>#{x.ref} {x.num}</span>
+                                <span>{x.pay ? `$${x.pay.toLocaleString(undefined,{minimumFractionDigits:2})}` : "—"}{x.pay ? (x.rest > 0.005 ? <b style={{ color:"#b45309" }}> · ${x.rest.toLocaleString(undefined,{minimumFractionDigits:2})} left</b> : <b style={{ color:"#16a34a" }}> · paid</b>) : ""}</span>
+                              </div>
+                            ))}
+                            {left > 0 && <div style={{ color:"#dc2626", marginTop:4 }}>⚠️ ${(left/100).toLocaleString()} more than the load owes — won't be applied</div>}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })() : (
+                    <div style={{ fontSize:12, color:"var(--text-muted)", marginBottom:14 }}>
+                      Marks {billingRows.filter(r=>r.invoice && r.invoice.status!=="paid").length} unpaid invoice(s) in
+                      {" "}"{billingLoad.name}" as paid, each for its remaining balance.
+                    </div>
+                  )}
                   <label style={{ fontSize:12, fontWeight:600, display:"block", marginBottom:4 }}>Payment method</label>
                   <input value={payForm.method} onChange={e=>setPayForm(f=>({...f, method:e.target.value}))}
                     placeholder="Wire, Zelle, Cash…"
@@ -2087,7 +2138,7 @@ export default function Containers() {
                     <button onClick={submitPayForm} disabled={paidBusy}
                       style={{ padding:"7px 14px", fontSize:13, fontWeight:600, borderRadius:7, border:"none",
                         background:"var(--success, #15803d)", color:"#fff", cursor:paidBusy?"default":"pointer", opacity:paidBusy?0.6:1 }}>
-                      {paidBusy ? "Marking…" : "Mark All Paid"}
+                      {paidBusy ? "Saving…" : payForm.partial ? "Record Payment" : "Mark All Paid"}
                     </button>
                   </div>
                 </div>

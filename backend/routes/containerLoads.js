@@ -417,7 +417,7 @@ router.get("/:id/billing-summary", async (req, res) => {
 
     const [expenses, invoices] = await Promise.all([
       Expense.find({ orderId: { $in: orderIds } }).select("orderId category vendor amount status description").lean(),
-      Invoice.find({ orderId: { $in: orderIds } }).select("orderId invoiceNumber total status paidAt items customerEmail").lean(),
+      Invoice.find({ orderId: { $in: orderIds } }).select("orderId invoiceNumber total status paidAt items customerEmail payments").lean(),
     ]);
 
     const expByOrder = {};
@@ -716,55 +716,77 @@ router.post("/:id/split-baf", express.json(), async (req, res) => {
 // against every unpaid invoice in the load, each for its own remaining
 // balance. Body: { method, date, reference }. For when a customer pays for a
 // whole container at once and you don't want to open each invoice.
+// One container payment applied to the load's invoices in order (oldest invoice #
+// first): each gets what it still owes until the money runs out — the last one
+// may be part-paid. amount = null pays everything (Mark All Paid). Uses the
+// invoice page's own rules: paid only when fully covered, the order goes to
+// Paid/Completed (release-aware) and a release held for payment goes out.
+async function applyContainerPayment(loadId, { amount = null, method = "", date, reference = "" }) {
+  const Invoice = require("../models/Invoice");
+  const { recalcStatus, syncOrderStatus } = require("./invoices");
+  const when = date ? new Date(date) : new Date();
+  const load = await ContainerLoad.findById(loadId).lean();
+  if (!load) return { status: 404, error: "Not found" };
+
+  const invoices = await Invoice.find({ orderId: { $in: load.orderIds } }).sort({ invoiceNumber: 1 });
+  const orders   = await Order.find({ _id: { $in: load.orderIds } }).select("refNumber").lean();
+  const refByOrder = Object.fromEntries(orders.map(o => [String(o._id), o.refNumber]));
+  const noInvoice = orders.filter(o => !invoices.some(i => String(i.orderId) === String(o._id)));
+  const note = `Container payment — Load "${load.name}"${reference ? ` (ref: ${reference})` : ""}`;
+
+  let left = amount === null ? Infinity : Math.round(Number(amount) * 100);   // in cents
+  const results = [];
+  let paidCount = 0, partCount = 0, totalCents = 0;
+  for (const inv of invoices) {
+    const prev = Math.round((inv.payments || []).reduce((s, p) => s + (p.amount || 0), 0) * 100);
+    const owed = Math.max(0, Math.round((inv.total || 0) * 100) - prev);
+    if (inv.status === "paid" || owed <= 0) { results.push({ invoiceNumber: inv.invoiceNumber, refNumber: refByOrder[String(inv.orderId)], skipped: "already paid" }); continue; }
+    if (left <= 0) { results.push({ invoiceNumber: inv.invoiceNumber, refNumber: refByOrder[String(inv.orderId)], applied: 0, stillDue: owed / 100 }); continue; }
+    const pay = Math.min(owed, left);
+    left -= pay; totalCents += pay;
+    inv.payments.push({ amount: pay / 100, method, date: when, notes: note });
+    inv.status = recalcStatus(inv);
+    inv.paidAt = inv.status === "paid" ? when : null;
+    await inv.save();
+    await syncOrderStatus(inv);
+    if (inv.orderId) {
+      await Order.findByIdAndUpdate(inv.orderId, { $push: { timeline: { action: "Payment Recorded",
+        details: `$${(pay / 100).toFixed(2)} of a container payment (load "${load.name}") applied to ${inv.invoiceNumber}${inv.status === "paid" ? " — paid in full" : ` — $${((owed - pay) / 100).toFixed(2)} still due`}`, createdAt: new Date() } } });
+    }
+    if (inv.status === "paid") paidCount++; else partCount++;
+    results.push({ invoiceNumber: inv.invoiceNumber, refNumber: refByOrder[String(inv.orderId)], applied: pay / 100, stillDue: (owed - pay) / 100 });
+  }
+  return {
+    paidCount, partCount,
+    totalRecorded: totalCents / 100,
+    unapplied: amount === null || left === Infinity ? 0 : left / 100,   // more than the load owed
+    ordersWithoutInvoice: noInvoice.map(o => o.refNumber),
+    results,
+  };
+}
+
 router.post("/:id/mark-all-paid", express.json(), async (req, res) => {
   try {
-    const Invoice = require("../models/Invoice");
-    const { method = "", date, reference = "" } = req.body || {};
-    const when = date ? new Date(date) : new Date();
-
-    const load = await ContainerLoad.findById(req.params.id).lean();
-    if (!load) return res.status(404).json({ error: "Not found" });
-
-    const invoices = await Invoice.find({ orderId: { $in: load.orderIds } });
-    const orders   = await Order.find({ _id: { $in: load.orderIds } }).select("refNumber").lean();
-    const refByOrder = Object.fromEntries(orders.map(o => [String(o._id), o.refNumber]));
-
-    const noInvoice = orders.filter(o => !invoices.some(i => String(i.orderId) === String(o._id)));
-    const results = [];
-    let paidCount = 0, totalRecorded = 0;
-
-    for (const inv of invoices) {
-      if (inv.status === "paid") { results.push({ invoiceNumber: inv.invoiceNumber, skipped: "already paid" }); continue; }
-      const prevPaid  = (inv.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
-      const remaining = Math.max(0, (inv.total || 0) - prevPaid);
-      if (remaining <= 0.005) { results.push({ invoiceNumber: inv.invoiceNumber, skipped: "nothing outstanding" }); continue; }
-
-      inv.payments.push({
-        amount: remaining, method, date: when,
-        notes: `Container payment — Load "${load.name}"${reference ? ` (ref: ${reference})` : ""}`,
-      });
-      inv.status = "paid";
-      inv.paidAt = when;
-      await inv.save();
-      if (inv.orderId) {
-        await Order.findByIdAndUpdate(inv.orderId, {
-          $set: { status: "Completed" },
-          $push: { timeline: { action: "Invoice Paid", details: `Invoice ${inv.invoiceNumber} paid via container payment for load "${load.name}"`, createdAt: new Date() } },
-        });
-      }
-      paidCount++;
-      totalRecorded += remaining;
-      results.push({ invoiceNumber: inv.invoiceNumber, refNumber: refByOrder[String(inv.orderId)], amount: Number(remaining.toFixed(2)) });
-    }
-
-    res.json({
-      paidCount,
-      totalRecorded: Number(totalRecorded.toFixed(2)),
-      ordersWithoutInvoice: noInvoice.map(o => o.refNumber),
-      results,
-    });
+    const r = await applyContainerPayment(req.params.id, { ...(req.body || {}), amount: null });
+    if (r.error) return res.status(r.status || 400).json({ error: r.error });
+    res.json(r);
   } catch (e) {
     console.error("[ContainerLoad] mark-all-paid error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// POST /api/container-loads/:id/record-payment — { amount, method, date, reference }
+// A partial container payment, applied to the invoices in order.
+router.post("/:id/record-payment", express.json(), async (req, res) => {
+  try {
+    const amount = Number(req.body?.amount);
+    if (!(amount > 0)) return res.status(400).json({ error: "Enter the amount received." });
+    const r = await applyContainerPayment(req.params.id, { ...(req.body || {}), amount });
+    if (r.error) return res.status(r.status || 400).json({ error: r.error });
+    res.json(r);
+  } catch (e) {
+    console.error("[ContainerLoad] record-payment error:", e.message);
     res.status(500).json({ error: e.message });
   }
 });
