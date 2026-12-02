@@ -2227,7 +2227,18 @@ export default function Containers() {
                             ))}
                           </td>
                           <td style={{ padding:"10px 8px", textAlign:"right", fontWeight:600, color:"#34d399" }}>
-                            {hasInvoice ? `$${row.invoiceTotal.toFixed(2)}` : (
+                            {hasInvoice ? (() => {
+                              const paid = (row.invoice.payments || []).reduce((s, p) => s + Number(p.amount || 0), 0);
+                              const due = Math.max(0, row.invoiceTotal - paid);
+                              return (<>
+                                ${row.invoiceTotal.toFixed(2)}
+                                {paid > 0.005 && (
+                                  <div style={{ fontSize:11, fontWeight:600, marginTop:2, whiteSpace:"nowrap", color: due > 0.005 ? "#b45309" : "#16a34a" }}>
+                                    {due > 0.005 ? `paid $${paid.toFixed(2)} · $${due.toFixed(2)} due` : "✓ paid"}
+                                  </div>
+                                )}
+                              </>);
+                            })() : (
                               <a href={returnUrl}
                                 style={{ fontSize:11, padding:"4px 10px", borderRadius:6, background:"#2563eb",
                                   color:"#fff", fontWeight:700, textDecoration:"none", whiteSpace:"nowrap" }}>
@@ -2472,6 +2483,43 @@ export default function Containers() {
                           </td>
                           <td />
                         </tr>
+                        {/* Payments on this load: billed / received / still due, and what each payment covered */}
+                        {billingRows.some(r => r.invoice) && (() => {
+                          const inv = billingRows.filter(r => r.invoice);
+                          const billed = inv.reduce((s, r) => s + r.invoiceTotal, 0);
+                          const pays = inv.flatMap(r => (r.invoice.payments || []).map(p => ({ ...p, ref: r.refNumber, num: r.invoice.invoiceNumber })));
+                          const received = pays.reduce((s, p) => s + Number(p.amount || 0), 0);
+                          const due = Math.max(0, billed - received);
+                          const fullyPaid = inv.filter(r => (r.invoice.payments || []).reduce((s, p) => s + Number(p.amount || 0), 0) >= r.invoiceTotal - 0.005).length;
+                          // group payments by date + method + note (one container payment = one group)
+                          const groups = {};
+                          for (const p of pays) {
+                            const k = `${String(p.date || "").slice(0, 10)}|${p.method || ""}|${p.notes || ""}`;
+                            (groups[k] ||= { date: p.date, method: p.method, notes: p.notes, total: 0, parts: [] });
+                            groups[k].total += Number(p.amount || 0); groups[k].parts.push(p);
+                          }
+                          const money = n => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                          return (
+                            <tr>
+                              <td colSpan={9} style={{ padding:"10px 8px" }}>
+                                <div style={{ display:"flex", gap:18, flexWrap:"wrap", alignItems:"center", fontSize:13, padding:"10px 12px", borderRadius:8, background:"var(--bg-elevated)", border:"1px solid var(--border)" }}>
+                                  <strong style={{ fontSize:12, color:"var(--text-muted)" }}>PAYMENTS</strong>
+                                  <span>Billed <b>{money(billed)}</b></span>
+                                  <span style={{ color:"#16a34a" }}>Received <b>{money(received)}</b></span>
+                                  <span style={{ color: due > 0.005 ? "#dc2626" : "#16a34a" }}>{due > 0.005 ? <>Still due <b>{money(due)}</b></> : <b>✓ Paid in full</b>}</span>
+                                  <span style={{ color:"var(--text-muted)" }}>{fullyPaid} of {inv.length} invoice(s) paid</span>
+                                </div>
+                                {Object.values(groups).map((g, i) => (
+                                  <div key={i} style={{ fontSize:12, color:"var(--text-secondary)", marginTop:6, paddingLeft:12 }}>
+                                    💵 {g.date ? new Date(g.date).toLocaleDateString("en-US", { timeZone: "UTC" }) : ""} · {g.method || "—"} · <b>{money(g.total)}</b>
+                                    {g.notes ? <span style={{ color:"var(--text-muted)" }}> · {g.notes}</span> : null}
+                                    <span style={{ color:"var(--text-muted)" }}> → {g.parts.map(p => `#${p.ref} ${money(Number(p.amount))}`).join(", ")}</span>
+                                  </div>
+                                ))}
+                              </td>
+                            </tr>
+                          );
+                        })()}
                       </tfoot>
                     )}
                   </table>
