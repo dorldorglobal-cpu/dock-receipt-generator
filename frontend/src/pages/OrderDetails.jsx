@@ -1708,6 +1708,12 @@ export default function OrderDetails() {
       drWarnings.push(`⚠️ Terminal / port mismatch: delivery terminal "${termName}" is in ${termPol}, but Port of Loading is ${drPol}`);
     if (termLine && bkLine && termLine !== bkLine)
       drWarnings.push(`⚠️ Shipping line mismatch: delivery terminal is ${termLine}, booking ${payload.bookingNumber} is ${bkLine}`);
+    // The order's own line must match the booking too (#14608: order ACL, booking SLSE = Sallaum)
+    const ordLine = lineFromText(order.shippingLine) || String(order.shippingLine || "").toUpperCase().trim();
+    if (ordLine && bkLine && ordLine !== bkLine)
+      drWarnings.push(`⚠️ Shipping line mismatch: the order is ${ordLine}, booking ${payload.bookingNumber} is ${bkLine}`);
+    if (ordLine && termLine && ordLine !== termLine)
+      drWarnings.push(`⚠️ Shipping line mismatch: the order is ${ordLine}, delivery terminal is ${termLine}`);
 
     // Consignee mismatch between DR payload and order
     const drConsignee  = (payload.consigneeName || "").toUpperCase().trim();
@@ -1888,11 +1894,39 @@ export default function OrderDetails() {
     }).filter(e => e.includes("@"));
   };
 
+  // Same check as the yellow "Port / shipping line mismatch" box: order vs delivery
+  // terminal vs dock receipt vs booking #. Returns lines describing any disagreement.
+  const portLineIssues = (o = order) => {
+    if (!o || o.requestType === "Container") return [];
+    const normLine = (s) => lineFromText(s) || String(s || "").toUpperCase().trim();
+    const bk = String(o.bookingNumber || "").toUpperCase();
+    const dlvName = o.deliveryName || o.deliveryLocation || "";
+    const dlv = portLineFromDelivery(dlvName, o.deliveryCity);
+    const dr = o.drIssued?.at ? o.drIssued : null;
+    const src = [
+      { label: "Order",             pol: String(o.pol || "").toUpperCase(), line: normLine(o.shippingLine) },
+      { label: "Delivery terminal", pol: dlv.pol, line: dlv.line },
+      ...(dr ? [{ label: "Dock receipt", pol: String(dr.pol || "").toUpperCase(), line: normLine(dr.line) }] : []),
+      { label: `Booking ${o.bookingNumber || ""}`.trim(), pol: "", line: /^SLS/.test(bk) ? "SALLAUM" : /^S3/.test(bk) ? "ACL" : "" },
+    ];
+    const pols  = [...new Set(src.map(s => s.pol).filter(Boolean))];
+    const lines = [...new Set(src.map(s => s.line).filter(Boolean))];
+    const out = [];
+    if (lines.length > 1) out.push(`Shipping line: ${src.filter(s => s.line).map(s => `${s.label} = ${s.line}`).join(" · ")}`);
+    if (pols.length > 1)  out.push(`Port: ${src.filter(s => s.pol).map(s => `${s.label} = ${s.pol}`).join(" · ")}`);
+    return out;
+  };
+
   const sendDrEmail = async () => {
     if (!drSendModal) return;
     const toList      = parseEmails(drSendTo);
     const truckerList = parseEmails(drSendTrucker);
     if (!toList.length && !truckerList.length) return alert("Enter at least one email address.");
+    // Don't let a DR go out on the wrong line/port without an explicit yes (#14608: ACL order, Sallaum booking + DR)
+    const issues = portLineIssues();
+    if (issues.length && !window.confirm(
+      `⚠️ STOP — this order doesn't agree with its booking / DR:\n\n${issues.join("\n")}\n\n` +
+      `Sending will give the customer and driver a DR for the wrong line or port.\n\nSend the DR anyway?`)) return;
     setDrSending(true);
     try {
       const b64 = drSendModal.pdfBase64;
@@ -6736,6 +6770,12 @@ export default function OrderDetails() {
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.7)", zIndex:2000, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
           <div style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:12, padding:28, width:480, maxWidth:"95vw" }}>
             <h3 style={{ margin:"0 0 18px", color:"var(--text-primary)" }}>✉️ Send Dock Receipt</h3>
+            {portLineIssues().length > 0 && (
+              <div style={{ marginBottom:14, padding:"10px 12px", borderRadius:8, border:"1px solid rgba(220,38,38,0.5)", background:"rgba(220,38,38,0.1)", color:"#dc2626", fontSize:12 }}>
+                <b>⚠️ Line / port mismatch — check before sending</b>
+                {portLineIssues().map((t, i) => <div key={i} style={{ marginTop:4 }}>{t}</div>)}
+              </div>
+            )}
             <datalist id="contacts-list">
               {googleContacts.flatMap(c => c.emails.map(e => (
                 <option key={`${c.name}-${e}`} value={e} label={c.name} />
