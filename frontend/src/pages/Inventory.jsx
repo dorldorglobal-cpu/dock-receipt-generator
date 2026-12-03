@@ -137,7 +137,8 @@ export default function Inventory() {
         Every vehicle that hasn't sailed yet, by location and customer. Click a customer to see the cars; <b>Copy</b> gives a list you can paste to the customer.
       </p>
 
-      <div style={{ display: "flex", gap: 4, marginBottom: 14, borderBottom: "1px solid var(--border)" }}>
+      <div style={{ display: "flex", gap: 4, marginBottom: 14, borderBottom: "1px solid var(--border)", alignItems: "center", flexWrap: "wrap",
+        position: "sticky", top: 0, zIndex: 20, background: "var(--bg-base, var(--bg-page, #f4f6fa))", paddingTop: 4 }}>
         {[["warehouse", "🏭 Warehouse inventory (containers)"], ["roro", "🚢 RoRo inventory"]].map(([k, label]) => {
           const n = rows.filter(r => (k === "roro") === isRoro(r) && (k !== "warehouse" || !isBooked(r))).length;
           return (
@@ -149,7 +150,32 @@ export default function Inventory() {
             </button>
           );
         })}
+        {/* Ticked units: start a load / ask the Ghana office for load lists — up here so it's always in reach */}
+        {(pickedCars.length > 0 || sentMsg) && (
+          <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "4px 0" }}>
+            {pickedCars.length > 0 ? <>
+              <strong style={{ fontSize: 13 }}>{pickedCars.length} unit{pickedCars.length === 1 ? "" : "s"} ticked</strong>
+              <button onClick={() => setPicked({})} style={{ ...input, padding: "4px 10px", cursor: "pointer" }}>Clear</button>
+              {(() => {
+                // Container cars not already on a load can go straight into a new load
+                const free = pickedCars.filter(c => /container/i.test(c.type || "") && !c.load);
+                return (
+                  <button onClick={() => navigate(`/containers?newload=${free.map(c => c._id).join(",")}`)} disabled={!free.length}
+                    title={free.length ? "Open New Load on Containers with these cars ticked" : "Only container cars that aren't on a load yet"}
+                    style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: "#7c3aed", color: "#fff", fontWeight: 700, cursor: free.length ? "pointer" : "default", opacity: free.length ? 1 : 0.5 }}>
+                    📦 Start a load ({free.length})
+                  </button>
+                );
+              })()}
+              <button onClick={() => setMail({ to: GHANA_EMAILS.join(", "), ...loadListEmail(pickedCars) })}
+                style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: "#2563eb", color: "#fff", fontWeight: 700, cursor: "pointer" }}>
+                📧 Ask Ghana for load lists
+              </button>
+            </> : <span style={{ fontSize: 13 }}>{sentMsg}</span>}
+          </div>
+        )}
       </div>
+      {pickedCars.length > 0 && sentMsg && <div style={{ fontSize: 12, marginBottom: 10 }}>{sentMsg}</div>}
 
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
         <select value={loc} onChange={e => setLoc(e.target.value)} style={{ ...input, minWidth: 240 }}>
@@ -240,33 +266,6 @@ export default function Inventory() {
       })}
       {!loading && !err && !groups.length && <div style={{ color: "var(--text-muted)" }}>Nothing matches.</div>}
 
-      {/* Ticked units → ask the Ghana office for load lists */}
-      {(pickedCars.length > 0 || sentMsg) && (
-        <div style={{ position: "sticky", bottom: 12, marginTop: 12, padding: "10px 14px", borderRadius: 10, background: "var(--bg-elevated)",
-          border: "1px solid var(--border)", boxShadow: "0 4px 16px rgba(0,0,0,0.15)", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          {pickedCars.length > 0 ? <>
-            <strong>{pickedCars.length} unit{pickedCars.length === 1 ? "" : "s"} ticked</strong>
-            <button onClick={() => setPicked({})} style={{ ...input, padding: "4px 10px", cursor: "pointer" }}>Clear</button>
-            <span style={{ flex: 1 }} />
-            {(() => {
-              // Container cars not already on a load can go straight into a new load
-              const free = pickedCars.filter(c => /container/i.test(c.type || "") && !c.load);
-              return (
-                <button onClick={() => navigate(`/containers?newload=${free.map(c => c._id).join(",")}`)} disabled={!free.length}
-                  title={free.length ? "Open New Load on Containers with these cars ticked" : "Only container cars that aren't on a load yet"}
-                  style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "#7c3aed", color: "#fff", fontWeight: 700, cursor: free.length ? "pointer" : "default", opacity: free.length ? 1 : 0.5 }}>
-                  📦 Start a load ({free.length})
-                </button>
-              );
-            })()}
-            <button onClick={() => setMail({ to: GHANA_EMAILS.join(", "), ...loadListEmail(pickedCars) })}
-              style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "#2563eb", color: "#fff", fontWeight: 700, cursor: "pointer" }}>
-              📧 Ask Ghana for load lists
-            </button>
-          </> : <span>{sentMsg}</span>}
-          {pickedCars.length > 0 && sentMsg && <span style={{ width: "100%", fontSize: 12 }}>{sentMsg}</span>}
-        </div>
-      )}
 
       {mail && (
         <div onClick={() => !sending && setMail(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
