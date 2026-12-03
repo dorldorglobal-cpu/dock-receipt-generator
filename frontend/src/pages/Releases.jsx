@@ -152,6 +152,18 @@ export default function Releases() {
     setBusy("");
   };
 
+  // Catch-up: archive the release emails of everything already forwarded
+  const archiveSent = async () => {
+    setBusy("archive"); setMsg("");
+    try {
+      const r = await fetch(`${API}/api/releases/archive-sent`, { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Failed");
+      setMsg(`✅ Archived ${d.archived} release email(s)${d.already ? ` · ${d.already} were already archived` : ""}${d.missing ? ` · ${d.missing} not found in Gmail` : ""}`);
+    } catch (e) { setMsg("❌ " + e.message); }
+    setBusy("");
+  };
+
   const th = { textAlign: "left", padding: "8px 10px", fontSize: 11, fontWeight: 600, color: "var(--text-muted)", textTransform: "uppercase", letterSpacing: "0.05em", borderBottom: "1px solid var(--border)" };
   const td = { padding: "9px 10px", fontSize: 13, borderBottom: "1px solid var(--border)", verticalAlign: "top" };
   const btn = (bg) => ({ background: bg, color: "#fff", border: "none", borderRadius: 6, padding: "6px 12px", fontSize: 13, fontWeight: 600, cursor: "pointer" });
@@ -180,6 +192,10 @@ export default function Releases() {
           style={{ fontSize: 13, padding: "6px 10px", minWidth: 280 }} />
         <button onClick={runScan} disabled={busy === "scan"} style={btn("#2563eb")}>
           {busy === "scan" ? "Checking inbox…" : "Check inbox for releases now"}
+        </button>
+        <button onClick={archiveSent} disabled={busy === "archive"} title="Mark read + archive the shipping line's release email for every release already sent to a customer"
+          style={btn("#475569")}>
+          {busy === "archive" ? "Archiving…" : "🗂 Archive sent releases"}
         </button>
         <span style={{ flex: 1 }} />
         <input placeholder="Full VIN to resend its release" value={resendVin} onChange={e => setResendVin(e.target.value.toUpperCase())}

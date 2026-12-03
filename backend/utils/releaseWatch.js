@@ -130,6 +130,31 @@ async function markReleaseDone(gmail, id) {
   }
 }
 
+// Archive the line's release email for every release already forwarded (catch-up for
+// ones sent before archiving existed). Only touches emails still in the inbox.
+async function archiveSentReleases() {
+  const gmail = readClient();
+  const orders = await Order.find({ "release.forwardedAt": { $ne: null }, "release.gmailId": { $nin: ["", null] } })
+    .select("refNumber release.gmailId").lean();
+  let archived = 0, already = 0, missing = 0;
+  for (const o of orders) {
+    let msg;
+    try { msg = (await gmailCall(() => gmail.users.messages.get({ userId: "me", id: o.release.gmailId, format: "minimal" }))).data; }
+    catch { missing++; continue; }
+    const labels = msg.labelIds || [];
+    if (!labels.includes("INBOX") && !labels.includes("UNREAD")) { already++; continue; }
+    try {
+      await gmailCall(() => gmail.users.messages.modify({ userId: "me", id: o.release.gmailId, requestBody: { removeLabelIds: ["UNREAD", "INBOX"] } }));
+      archived++;
+    } catch (e) {
+      if (/insufficient|scope|permission|403/i.test(e.message)) throw new Error("Gmail access is still read-only — redo the inbox sign-in and update GMAIL_READ_REFRESH_TOKEN in Render");
+      throw e;
+    }
+    await new Promise(r => setTimeout(r, 150));
+  }
+  return { checked: orders.length, archived, already, missing };
+}
+
 // Dor Ldor Global Ghana (the Ghana office) — the only customer whose releases go out before payment
 const isGhanaOffice = (order) => /DOR\s*L'?\s*DOR\s*GLOBAL\s*GHANA/i.test(String(order?.customerName || ""));
 const invoicePaid = async (orderId) => !!(await Invoice.exists({ orderId, status: "paid" }));
@@ -382,4 +407,4 @@ async function resendRelease(vin) {
   return { orderRef: order.refNumber, to: to.join(", "), subject: hdr(full.payload.headers, "subject"), completed };
 }
 
-module.exports = { releaseOnPayment, isGhanaOffice, invoicePaid, scanReleases, requestSallaumReleases, markRequestedByBookings, completeIfReady, last6, forwardMessage, readClient, resendRelease };
+module.exports = { releaseOnPayment, isGhanaOffice, invoicePaid, scanReleases, requestSallaumReleases, markRequestedByBookings, completeIfReady, last6, forwardMessage, readClient, resendRelease, archiveSentReleases };

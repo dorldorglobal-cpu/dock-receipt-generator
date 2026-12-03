@@ -69,6 +69,15 @@ router.post("/scan", express.json(), async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// POST /api/releases/archive-sent — mark read + archive the line's email for every
+// release already forwarded (catch-up; new ones are archived as they're sent)
+router.post("/archive-sent", async (req, res) => {
+  try {
+    const { archiveSentReleases } = require("../utils/releaseWatch");
+    res.json(await archiveSentReleases());
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // POST /api/releases/resend { vin } — forward the line's release to the customer again
 router.post("/resend", express.json(), async (req, res) => {
   try {
