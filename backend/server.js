@@ -70,7 +70,8 @@ app.get("/api/admin/gmail-read-auth-url", (req, res) => {
     access_type: "offline",
     prompt:      "consent",
     state:       "purpose=read",
-    scope:       ["https://www.googleapis.com/auth/gmail.readonly"],
+    // modify = read + mark read / archive (release emails get archived once forwarded)
+    scope:       ["https://www.googleapis.com/auth/gmail.modify"],
   });
   res.json({ url });
 });
@@ -1125,7 +1126,8 @@ app.get("/api/admin/gmail-read-auth-url", (req, res) => {
     access_type: "offline",
     prompt:      "consent",
     state:       "purpose=read",
-    scope:       ["https://www.googleapis.com/auth/gmail.readonly"],
+    // modify = read + mark read / archive (release emails get archived once forwarded)
+    scope:       ["https://www.googleapis.com/auth/gmail.modify"],
   });
   res.json({ url });
 });

@@ -112,7 +112,22 @@ async function forwardMessage(gmail, msg, to) {
       `Content-Disposition: attachment; filename="${f.name}"`, "", b64lines(f.data));
   }
   lines.push(`--${B}--`);
-  return sendRaw(lines);
+  const sent = await sendRaw(lines);
+  await markReleaseDone(gmail, msg.id);
+  return sent;
+}
+
+// Once a release is forwarded, the line's email is done: mark it read and archive it
+// (out of the inbox, still in All Mail / search). Needs the inbox login to have Gmail
+// "modify" access — with read-only access this quietly does nothing.
+let _modifyWarned = false;
+async function markReleaseDone(gmail, id) {
+  if (!id || process.env.RELEASE_ARCHIVE === "off") return;
+  try {
+    await gmailCall(() => gmail.users.messages.modify({ userId: "me", id, requestBody: { removeLabelIds: ["UNREAD", "INBOX"] } }));
+  } catch (e) {
+    if (!_modifyWarned) { _modifyWarned = true; console.warn("[releases] couldn't mark the release email read/archived (Gmail access is read-only?):", e.message); }
+  }
 }
 
 // Dor Ldor Global Ghana (the Ghana office) — the only customer whose releases go out before payment
