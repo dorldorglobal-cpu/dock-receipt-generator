@@ -11,7 +11,7 @@
 //   "total": 23237,                       // what the customer actually sent
 //   "method": "Wire",                     // Wire | Zelle | ACH | Check ...
 //   "date": "2026-12-03",
-//   "note": "MNM (Musa) wire $23,237",   // goes on each payment and in the discount line
+//   "note": "MNM (Musa) wire $23,237",   // who/what — goes on each payment and in the discount line
 //   "writeOffShorts": true,               // true = short becomes a Discount line so the invoice is paid
 //   "lines": [ { "key": "E94912", "amount": 2500 },      // key = VIN last 6 OR order ref #
 //              { "key": "14334",  "amount": 1867 } ]
