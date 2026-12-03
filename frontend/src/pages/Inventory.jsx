@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:4000";
 
@@ -58,6 +58,7 @@ export default function Inventory() {
   const bookedCount = useMemo(() => tab === "warehouse" ? tabRows.filter(isBooked).length : 0, [tabRows, tab]);
   const [open, setOpen] = useState({});      // "loc|customer" → expanded
   const [copied, setCopied] = useState("");
+  const navigate = useNavigate();
   const [picked, setPicked] = useState({});   // order _id → true (ticked for a load-list request)
   const [mail, setMail] = useState(null);     // { to, subject, body } while the email preview is open
   const [sending, setSending] = useState(false);
@@ -247,6 +248,17 @@ export default function Inventory() {
             <strong>{pickedCars.length} unit{pickedCars.length === 1 ? "" : "s"} ticked</strong>
             <button onClick={() => setPicked({})} style={{ ...input, padding: "4px 10px", cursor: "pointer" }}>Clear</button>
             <span style={{ flex: 1 }} />
+            {(() => {
+              // Container cars not already on a load can go straight into a new load
+              const free = pickedCars.filter(c => /container/i.test(c.type || "") && !c.load);
+              return (
+                <button onClick={() => navigate(`/containers?newload=${free.map(c => c._id).join(",")}`)} disabled={!free.length}
+                  title={free.length ? "Open New Load on Containers with these cars ticked" : "Only container cars that aren't on a load yet"}
+                  style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "#7c3aed", color: "#fff", fontWeight: 700, cursor: free.length ? "pointer" : "default", opacity: free.length ? 1 : 0.5 }}>
+                  📦 Start a load ({free.length})
+                </button>
+              );
+            })()}
             <button onClick={() => setMail({ to: GHANA_EMAILS.join(", "), ...loadListEmail(pickedCars) })}
               style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: "#2563eb", color: "#fff", fontWeight: 700, cursor: "pointer" }}>
               📧 Ask Ghana for load lists

@@ -368,6 +368,44 @@ export default function Containers() {
       .finally(() => setBillingLoading(false));
   }, [location.search, loads]); // eslint-disable-line
 
+  // Container shipping lines already in the system (rate table + earlier loads) for the dropdown
+  const [rateLines, setRateLines] = useState([]);
+  useEffect(() => {
+    fetch(`${API}/api/pricing?type=ocean`).then(r => r.json())
+      .then(d => Array.isArray(d) && setRateLines(d.filter(r => String(r.requestType || "").toUpperCase() === "CONTAINER").map(r => r.shippingLine)))
+      .catch(() => {});
+  }, []);
+  const containerLines = [...new Set([...rateLines, ...loads.map(l => l.shippingLine)]
+    .map(s => String(s || "").trim().toUpperCase()).filter(Boolean))].sort();
+
+  // ?newload=<orderId,orderId…> (from Inventory → Start a load): open New Load with those
+  // cars ticked, the warehouse / destination / consignee taken from the first car
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const ids = (params.get("newload") || "").split(",").filter(Boolean);
+    if (!ids.length || !allOrders.length) return;
+    navigate(location.pathname, { replace: true });
+    const avail = allOrders.filter(o => ids.includes(o._id) && !loadedIds.has(o._id));
+    if (!avail.length) { flash("⚠️ Those cars are already on a load"); return; }
+    const first = avail[0];
+    const loc = String(first.deliveryLocation || "").toUpperCase();
+    const wh = (config.warehouses || []).find(w => loc.includes(w.key) || loc.includes(String(w.name || "").toUpperCase()))
+      || (/E\s*-?\s*Z\s*CARGO/.test(loc) ? (config.warehouses || []).find(w => w.key === "EZ CARGO") : null);
+    const d = new Date();
+    const name = `${first.refNumber} LOAD-${d.toLocaleString("en-US", { month: "short" }).toUpperCase()}${d.getDate()}`;
+    const addr = [first.consigneeAddress, first.consigneeCity, first.consigneeCountry].filter(Boolean).join(", ");
+    setForm({ ...BLANK, name,
+      pol: wh ? wh.key : BLANK.pol,
+      loaderEmail: wh ? wh.loaderTo : "", loaderCc: wh ? (wh.loaderCc || "") : "",
+      pod: first.pod || "", vessel: first.vessel || "",
+      ...(first.consigneeName ? { consigneeName: first.consigneeName, consigneeAddress: addr || BLANK.consigneeAddress } : {}),
+    });
+    setOrderSearch(""); setWarehouseFilter("all");
+    setPicked(avail.map(o => o._id));
+    setShowNew(true);
+    if (avail.length < ids.length) flash(`⚠️ ${ids.length - avail.length} of the ticked cars are already on a load — left out`);
+  }, [location.search, allOrders, config.warehouses]); // eslint-disable-line
+
   // Auto-expand + scroll to a specific load when ?load=<id> is in the URL
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -1337,6 +1375,13 @@ export default function Containers() {
               <F label="LOAD NAME / REFERENCE" value={form.name} onChange={setF("name")} placeholder="LOAD-JUN29" />
               <F label="VESSEL (optional)" value={form.vessel} onChange={setF("vessel")} />
               <div>
+                <label style={lbl}>SHIPPING LINE (optional)</label>
+                <select value={form.shippingLine || ""} onChange={e => setF("shippingLine")(e.target.value)} style={inp}>
+                  <option value="">— Select —</option>
+                  {containerLines.map(l => <option key={l} value={l}>{l}</option>)}
+                </select>
+              </div>
+              <div>
                 <label style={lbl}>PORT OF LOADING (WAREHOUSE)</label>
                 <select value={form.pol} onChange={e=>pickPol(e.target.value)} style={inp}>
                   {!(config.warehouses||[]).some(w=>w.key===form.pol) && form.pol && <option value={form.pol}>{form.pol}</option>}
@@ -1580,7 +1625,14 @@ export default function Containers() {
                     </select>
                   </div>
                   <F label="VESSEL" value={editForm.vessel} onChange={setEF("vessel")} />
-                  <F label="SHIPPING LINE" value={editForm.shippingLine} onChange={setEF("shippingLine")} />
+                  <div>
+                    <label style={lbl}>SHIPPING LINE</label>
+                    <select value={editForm.shippingLine || ""} onChange={e => setEF("shippingLine")(e.target.value)} style={inp}>
+                      <option value="">— Select —</option>
+                      {editForm.shippingLine && !containerLines.includes(String(editForm.shippingLine).toUpperCase()) && <option value={editForm.shippingLine}>{editForm.shippingLine}</option>}
+                      {containerLines.map(l => <option key={l} value={l}>{l}</option>)}
+                    </select>
+                  </div>
                   <div>
                     <label style={lbl}>PORT OF LOADING (WAREHOUSE)</label>
                     <select value={editForm.pol || ""} onChange={e=>setEditPol(e.target.value)} style={inp}>
