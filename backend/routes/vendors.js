@@ -510,15 +510,24 @@ router.post("/merge", async (req, res) => {
     if (keepName.toLowerCase() === mergeName.toLowerCase()) return res.status(400).json({ error: "Pick two different vendors." });
 
     const exact = (n) => ({ $regex: `^${esc(n)}$`, $options: "i" });
-    const keep = await Vendor.findOne({ name: exact(keepName) });
-    const gone = await Vendor.findOne({ name: exact(mergeName) }).lean();
+    // +bank fields: they're hidden by default and would otherwise be lost in a merge
+    const keep = await Vendor.findOne({ name: exact(keepName) }).select("+bankAccountEnc +bankRoutingEnc");
+    const gone = await Vendor.findOne({ name: exact(mergeName) }).select("+bankAccountEnc +bankRoutingEnc").lean();
     const finalName = keep?.name || keepName;
 
     const { modifiedCount } = await Expense.updateMany({ vendor: exact(mergeName) }, { $set: { vendor: finalName } });
 
     if (gone && keep) {
-      for (const f of ["contactName", "phone", "email", "address", "city", "state", "zip", "category", "notes"]) {
+      for (const f of ["contactName", "phone", "email", "address", "city", "state", "zip", "category", "notes", "releaseEmails", "bankName", "bankAccountName", "bankAccountType"]) {
         if (!keep[f] && gone[f]) keep[f] = gone[f];
+      }
+      // Bank account + routing travel together (encrypted values and their last 4)
+      if (!keep.bankAccountEnc && gone.bankAccountEnc) {
+        keep.bankAccountEnc = gone.bankAccountEnc; keep.bankAccountLast4 = gone.bankAccountLast4 || "";
+        keep.bankUpdatedAt = gone.bankUpdatedAt || new Date();
+      }
+      if (!keep.bankRoutingEnc && gone.bankRoutingEnc) {
+        keep.bankRoutingEnc = gone.bankRoutingEnc; keep.bankRoutingLast4 = gone.bankRoutingLast4 || "";
       }
       await keep.save();
       await Vendor.deleteOne({ _id: gone._id });
