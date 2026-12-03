@@ -26,6 +26,7 @@ async function withInvoices(orders) {
       line: lineOf(o.shippingLine), voyage: String(o.voyage || "").trim().toUpperCase(), booking: o.bookingNumber || "",
       requestedAt: o.release?.requestedAt || null, arrivalDate: o.arrivalDate || "",
       held: !!o.release?.heldGmailId, heldReason: o.release?.heldReason || "",
+      missingAt: o.release?.missingAt || null,
       forwardedAt: o.release?.forwardedAt || null, forwardedTo: o.release?.forwardedTo || "",
       invoiceNumber: inv?.invoiceNumber || "", invoicePaid: inv?.status === "paid", paidAt: inv?.paidAt || null,
       balance: inv ? Math.max(0, (inv.total || 0) - paidSoFar) : null,

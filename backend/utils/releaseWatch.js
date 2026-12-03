@@ -342,7 +342,11 @@ async function resendRelease(vin) {
     const found = await gmailCall(() => gmail.users.messages.list({ userId: "me", maxResults: 1, q: `${RELEASE_QUERY} subject:${vin}` }));
     id = found.data.messages?.[0]?.id;
   }
-  if (!id) throw new Error("no Sallaum TELEX RELEASE / ACL PRINT AT DESTINATION email found for this VIN");
+  if (!id) {
+    // Remember it so the Releases list can flag "release not in yet"
+    await Order.updateOne({ _id: order._id }, { $set: { "release.missingAt": new Date() } }).catch(() => {});
+    throw new Error("no Sallaum TELEX RELEASE / ACL PRINT AT DESTINATION email found for this VIN");
+  }
   const full = (await gmailCall(() => gmail.users.messages.get({ userId: "me", id, format: "full" }))).data;
   await forwardMessage(gmail, full, to);
   await Order.updateOne({ _id: order._id }, {

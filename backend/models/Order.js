@@ -196,6 +196,7 @@ const orderSchema = new mongoose.Schema(
       how:          { type: String, default: "" },   // "auto" | "manual" (you forwarded it yourself) | "marked" | "manual-send" | "on-payment"
       heldGmailId:  { type: String, default: "" },   // release came in but held (invoice not paid / no email)
       heldReason:   { type: String, default: "" },
+      missingAt:    { type: Date, default: null },   // last time Send release found no release email in the inbox
     },
     emailNote: { type: String, default: "" }, // copy of buyer receipt email
     source: { type: String, default: "" }, // e.g. "GHANA OFFICE", "DIRECT"

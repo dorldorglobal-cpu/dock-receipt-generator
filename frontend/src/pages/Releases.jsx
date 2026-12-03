@@ -269,7 +269,21 @@ export default function Releases() {
                       : r.requestedAt
                         ? <label title="Requested from the shipping line — untick to remove" style={{ cursor: "pointer", display: "inline-flex", gap: 6, alignItems: "flex-start" }}>
                             <input type="checkbox" checked onChange={() => setRequested(r, false)} style={{ marginTop: 2 }} />
-                            <span><span style={{ fontSize: 12, fontWeight: 600, color: "#16a34a" }}>✓ Requested</span><div style={{ fontSize: 12 }}>{fmtDateTime(r.requestedAt)}</div></span>
+                            <span><span style={{ fontSize: 12, fontWeight: 600, color: "#16a34a" }}>✓ Requested</span><div style={{ fontSize: 12 }}>{fmtDateTime(r.requestedAt)}</div>
+                              {/* Requested but the line's release email isn't in the inbox yet */}
+                              {(() => {
+                                const days = Math.floor((Date.now() - new Date(r.requestedAt)) / 864e5);
+                                const late = days >= 2;
+                                return (
+                                  <div title={r.missingAt ? `Send release found no release email on ${fmtDateTime(r.missingAt)}` : "The app checks the inbox every 15 minutes and sends it when it arrives"}
+                                    style={{ marginTop: 3, fontSize: 11, fontWeight: 600, padding: "1px 6px", borderRadius: 4, display: "inline-block",
+                                      color: late ? "#dc2626" : "#b45309", background: late ? "rgba(220,38,38,0.1)" : "rgba(245,158,11,0.14)" }}>
+                                    ⏳ Release not in yet{days >= 1 ? ` · ${days} day${days === 1 ? "" : "s"}` : ""}{late ? " — follow up" : ""}
+                                    {r.missingAt && <div style={{ fontWeight: 400 }}>not found when sent {fmtDateTime(r.missingAt)}</div>}
+                                  </div>
+                                );
+                              })()}
+                            </span>
                           </label>
                         : <label title="Tick if you already asked the shipping line for this release (email, portal, phone)" style={{ cursor: "pointer", display: "inline-flex", gap: 6, alignItems: "center", fontSize: 12, color: "var(--text-secondary)" }}>
                             <input type="checkbox" checked={false} onChange={() => setRequested(r, true)} />
