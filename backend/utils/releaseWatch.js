@@ -269,7 +269,7 @@ const last6 = (vin) => String(vin || "").trim().toUpperCase().slice(-6);
 async function requestSallaumReleases(voyage, orderIds, { dryRun = false } = {}) {
   voyage = String(voyage || "").trim().toUpperCase();
   if (!voyage) throw new Error("voyage required");
-  const orders = await Order.find({ _id: { $in: orderIds } }).select("refNumber vin voyage shippingLine").lean();
+  const orders = await Order.find({ _id: { $in: orderIds } }).select("refNumber vin voyage shippingLine release").lean();
   if (!orders.length) throw new Error("no orders");
   const bad = orders.filter((o) => String(o.voyage || "").trim().toUpperCase() !== voyage);
   if (bad.length) throw new Error(`not on ${voyage}: #${bad.map((o) => o.refNumber).join(", #")}`);
@@ -292,11 +292,15 @@ async function requestSallaumReleases(voyage, orderIds, { dryRun = false } = {})
   const subject = /^re:/i.test(hdr(last.payload.headers, "subject")) ? hdr(last.payload.headers, "subject") : `Re: ${subjectWanted}`;
 
   const vins = orders.map((o) => last6(o.vin)).filter(Boolean);
+  // Cars already requested whose release hasn't come in → this is a reminder for them
+  const again = orders.filter((o) => o.release?.requestedAt);
+  const fresh = orders.filter((o) => !o.release?.requestedAt);
+  const head = "PLEASE RELEASE";   // a repeat request is just another release request for those cars
   const sig = signature();
-  const text = ["PLEASE RELEASE", "", ...vins, "", "", sig.text].join("\r\n");
-  const html = `<div dir="ltr">PLEASE RELEASE<div><br></div>${vins.map((v) => `<div>${esc(v)}</div>`).join("")}` +
+  const text = [head, "", ...vins, "", "", sig.text].join("\r\n");
+  const html = `<div dir="ltr">${esc(head)}<div><br></div>${vins.map((v) => `<div>${esc(v)}</div>`).join("")}` +
     `<div><br></div><div><br></div>${sig.html}</div>`;
-  const preview = { to, cc, subject, vins, orders: orders.map((o) => o.refNumber) };
+  const preview = { to, cc, subject, vins, head, reminders: again.map((o) => o.refNumber), orders: orders.map((o) => o.refNumber) };
   if (dryRun) return preview;
 
   const A = "ALT_" + Date.now();
@@ -309,9 +313,14 @@ async function requestSallaumReleases(voyage, orderIds, { dryRun = false } = {})
     `--${A}--`,
   ];
   await sendRaw(lines, threadId);
-  await Order.updateMany({ _id: { $in: orders.map((o) => o._id) } }, {
+  if (fresh.length) await Order.updateMany({ _id: { $in: fresh.map((o) => o._id) } }, {
     $set: { "release.requestedAt": new Date() },
     $push: { timeline: { action: "Release Requested", details: `Sallaum release requested on "${subjectWanted}"`, createdAt: new Date() } },
+  });
+  // Reminders keep the first request date (so "days waiting" stays true)
+  if (again.length) await Order.updateMany({ _id: { $in: again.map((o) => o._id) } }, {
+    $set: { "release.remindedAt": new Date() },
+    $push: { timeline: { action: "Release Requested Again", details: `Release requested again on "${subjectWanted}" — release still not in`, createdAt: new Date() } },
   });
   return preview;
 }

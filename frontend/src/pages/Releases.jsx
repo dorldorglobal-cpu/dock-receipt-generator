@@ -45,7 +45,7 @@ export default function Releases() {
 
   const askPreview = async (g) => {
     // Only ticked cars not already requested (ticks are shared with Send releases)
-    const ids = g.rows.filter(r => sel[r._id] && !r.requestedAt).map(r => r._id);
+    const ids = g.rows.filter(r => sel[r._id] && !r.held).map(r => r._id);
     if (!ids.length) return;
     setBusy(g.voyage); setMsg("");
     try {
@@ -224,7 +224,7 @@ export default function Releases() {
         const canRequest = g.line === "SALLAUM" && g.voyage;
         const selectable = true;   // every group can tick cars to Send releases together
         const picked = g.rows.filter(r => sel[r._id]).length;
-        const toRequest = g.rows.filter(r => sel[r._id] && !r.requestedAt).length;
+        const toRequest = g.rows.filter(r => sel[r._id] && !r.held).length;
         return (
           <div key={key} style={{ border: "1px solid var(--border)", borderRadius: 8, marginBottom: 18, overflow: "hidden" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", background: "var(--bg-secondary, rgba(0,0,0,0.03))", flexWrap: "wrap" }}>
@@ -232,7 +232,7 @@ export default function Releases() {
               <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>{g.rows.length} car{g.rows.length === 1 ? "" : "s"}</span>
               {canRequest && (
                 <button onClick={() => askPreview(g)} disabled={!toRequest || busy === g.voyage} style={{ ...btn("#2563eb"), opacity: toRequest ? 1 : 0.5 }}
-                  title="Asks Sallaum for the ticked cars that haven't been requested yet">
+                  title="Asks Sallaum for the ticked cars whose release isn't in yet — cars already requested get asked again">
                   {busy === g.voyage ? "…" : `Request releases (${toRequest})`}
                 </button>
               )}
@@ -280,6 +280,7 @@ export default function Releases() {
                                       color: late ? "#dc2626" : "#b45309", background: late ? "rgba(220,38,38,0.1)" : "rgba(245,158,11,0.14)" }}>
                                     ⏳ Release not in yet{days >= 1 ? ` · ${days} day${days === 1 ? "" : "s"}` : ""}{late ? " — follow up" : ""}
                                     {r.missingAt && <div style={{ fontWeight: 400 }}>not found when sent {fmtDateTime(r.missingAt)}</div>}
+                                    {r.remindedAt && <div style={{ fontWeight: 400 }}>asked again {fmtDateTime(r.remindedAt)}</div>}
                                   </div>
                                 );
                               })()}
