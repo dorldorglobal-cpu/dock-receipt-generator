@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { authUrl } from "../lib/auth";
+import CreditBadge, { useCustomerCredits, creditFor } from "../components/CreditBadge";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:4000";
 
@@ -39,6 +40,7 @@ export default function Invoices() {
   const navigate = useNavigate();
 
   const [invoices,    setInvoices]    = useState([]);
+  const credits = useCustomerCredits(invoices);   // re-fetched whenever the list reloads (e.g. after a payment)
   const [loading,     setLoading]     = useState(true);
   const [search,      setSearch]      = useState("");
   const [search2,     setSearch2]     = useState("");
@@ -724,7 +726,10 @@ export default function Invoices() {
                         }}>{inv.orderRef}</button>
                       ) : "—"}
                     </td>
-                    <td style={{ fontWeight: 600 }}>{inv.customerName || "—"}</td>
+                    <td style={{ fontWeight: 600 }}>
+                      {inv.customerName || "—"}
+                      <CreditBadge amount={creditFor(credits, inv.customerName)} />
+                    </td>
                     <td style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
                       {inv.vehicle || "—"}
                       {inv.vin && (

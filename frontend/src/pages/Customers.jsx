@@ -1,5 +1,6 @@
 ﻿import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import CreditBadge, { useCustomerCredits, creditFor } from "../components/CreditBadge";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:4000";
 
@@ -302,6 +303,7 @@ function OrdersDrawer({ customer, onClose }) {
 /* ── Main page ──────────────────────────────────────────────────────────────── */
 export default function Customers() {
   const [customers, setCustomers]   = useState([]);
+  const credits = useCustomerCredits(customers);
   const [loading, setLoading]       = useState(true);
   const [search, setSearch]         = useState("");
   const [creating, setCreating]     = useState(false);
@@ -580,6 +582,7 @@ export default function Customers() {
                         fontSize: 13, textAlign: "left" }}>
                       {c.companyName || "—"}
                     </button>
+                    <CreditBadge amount={creditFor(credits, c.companyName)} />
                     {isDup(c) && (
                       <span style={{ fontSize:9, fontWeight:700, color:"#f97316",
                         background:"rgba(249,115,22,0.15)", border:"1px solid rgba(249,115,22,0.4)",
@@ -776,7 +779,10 @@ export default function Customers() {
                         </span>
                       )}
                     </div>
-                    <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>{c.companyName}</div>
+                    <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 8 }}>
+                      {c.companyName}
+                      <CreditBadge amount={creditFor(credits, c.companyName)} />
+                    </div>
                     {[
                       ["Contact", c.contactName],
                       ["Phone",   c.phone],

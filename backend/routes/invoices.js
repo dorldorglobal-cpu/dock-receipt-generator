@@ -412,6 +412,16 @@ router.get("/to-invoice", async (req, res) => {
   }
 });
 
+// ── GET /api/invoices/credits — every customer with credit on account ────────
+// { "<customerName>": balance } for balances above a cent; drives the CREDIT badges.
+// Registered before GET /:id so "credits" isn't taken as an invoice id.
+router.get("/credits", async (req, res) => {
+  try {
+    const all = await CustomerCredit.find({ balance: { $gt: 0.005 } }).select("customerName balance").lean();
+    res.json(Object.fromEntries(all.map((c) => [c.customerName, Math.round(c.balance * 100) / 100])));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── GET /api/invoices/:id — single invoice ────────────────────────────────────
 router.get("/:id", async (req, res) => {
   try {
