@@ -12,6 +12,7 @@ const CATEGORIES = [
   "Office & Admin",
   "General Overhead",
   "Ghana Office",
+  "No Title Fee",
 ];
 
 const expenseSchema = new mongoose.Schema(

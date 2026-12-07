@@ -15,6 +15,7 @@ const TAX_BY_CATEGORY = {
   "Office & Admin":       "Operating Expense",
   "General Overhead":     "Operating Expense",
   "Ghana Office":         "Cost of Goods Sold (COGS)",
+  "No Title Fee":         "Cost of Goods Sold (COGS)",
 };
 
 async function run() {

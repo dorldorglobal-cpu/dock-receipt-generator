@@ -890,7 +890,7 @@ export default function OrderDetails() {
 
   const BILL_CATEGORIES = [
     "Towing / Transport", "Ocean Freight", "Storage", "Port / Terminal Fees",
-    "Loaders & Warehouses", "Software", "Mailing Fees", "Legal Fees", "Office & Admin", "General Overhead", "Ghana Office",
+    "Loaders & Warehouses", "Software", "Mailing Fees", "Legal Fees", "Office & Admin", "General Overhead", "Ghana Office", "No Title Fee",
   ];
 
   const BILL_CAT_COLORS = {
@@ -905,6 +905,7 @@ export default function OrderDetails() {
     "Office & Admin":       "#fbbf24",
     "General Overhead":     "var(--text-secondary)",
     "Ghana Office":         "#22c55e",
+    "No Title Fee":         "#e11d48",
   };
 
   const openAddBill = (mode = "manual") => {

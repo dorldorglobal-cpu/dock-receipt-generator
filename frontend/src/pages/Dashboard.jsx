@@ -155,6 +155,7 @@ export default function Dashboard() {
     "Office & Admin":       "#fbbf24",
     "General Overhead":     "var(--text-secondary)",
     "Ghana Office":         "#22c55e",
+    "No Title Fee":         "#e11d48",
   };
 
   return (

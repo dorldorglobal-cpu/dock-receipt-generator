@@ -20,6 +20,7 @@ const CATEGORIES = [
   "Office & Admin",
   "General Overhead",
   "Ghana Office",
+  "No Title Fee",
 ];
 
 const TAX_CATEGORIES = [
@@ -63,6 +64,7 @@ const CAT_COLORS = {
   "Office & Admin":       "#fbbf24",
   "General Overhead":     "var(--text-secondary)",
   "Ghana Office":         "#22c55e",
+  "No Title Fee":         "#e11d48",
 };
 
 function fmt$(n) {
@@ -309,6 +311,7 @@ function ExpenseForm({ form, setForm, onSubmit, saving,
     "Office & Admin":       "Operating Expense",
     "General Overhead":     "Operating Expense",
     "Ghana Office":         "Cost of Goods Sold (COGS)",
+    "No Title Fee":         "Cost of Goods Sold (COGS)",
   };
 
   const inp = (key) => ({

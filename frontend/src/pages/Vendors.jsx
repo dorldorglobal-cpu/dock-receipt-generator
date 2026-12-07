@@ -13,6 +13,7 @@ const CATEGORIES = [
   "Office & Admin",
   "General Overhead",
   "Ghana Office",
+  "No Title Fee",
 ];
 
 const CAT_COLORS = {
@@ -25,6 +26,7 @@ const CAT_COLORS = {
   "Office & Admin":       "#fbbf24",
   "General Overhead":     "var(--text-secondary)",
   "Ghana Office":         "#22c55e",
+  "No Title Fee":         "#e11d48",
 };
 
 function fmt$(n) {
