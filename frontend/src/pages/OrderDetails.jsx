@@ -534,7 +534,7 @@ export default function OrderDetails() {
     try {
       const res = await fetch(`${API}/api/orders/${id}/holds/${holdId}${action === "reopen" ? "/reopen" : ""}`,
         { method: action === "reopen" ? "PATCH" : "DELETE" });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({ error: `Server error ${res.status} — try again in a minute` }));
       if (!res.ok) throw new Error(data.error || `Failed to ${action} hold`);
       setOrder(data);
     } catch (e) {
