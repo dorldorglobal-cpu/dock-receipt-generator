@@ -857,6 +857,50 @@ router.patch("/:id/holds/:holdId/resolve", express.json(), async (req, res) => {
   }
 });
 
+// REOPEN PROBLEM/HOLD — undo a Resolve clicked by accident
+router.patch("/:id/holds/:holdId/reopen", async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ error: "Order not found" });
+    const hold = order.holds.id(req.params.holdId);
+    if (!hold) return res.status(404).json({ error: "Hold not found" });
+    if (!hold.resolvedAt) return res.json(order);
+
+    hold.resolvedAt = null;
+    addTimeline(order, "Hold Reopened", `Problem/Hold reopened: ${hold.note}`);
+    // Reopened No Title hold = still no title
+    const { isNoTitleHold } = require("../utils/titleAuto");
+    if (isNoTitleHold(hold) && order.titleStatus !== "No Title") {
+      addTimeline(order, "Title Status", `Title status ${order.titleStatus || "Pending"} → No Title (No Title hold reopened).`);
+      order.titleStatus = "No Title";
+    }
+    await order.save();
+    res.json(order);
+  } catch (err) {
+    console.error("Reopen hold error:", err);
+    res.status(500).json({ error: "Failed to reopen hold" });
+  }
+});
+
+// DELETE PROBLEM/HOLD — remove an entry entirely (duplicates, mistakes)
+router.delete("/:id/holds/:holdId", async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ error: "Order not found" });
+    const hold = order.holds.id(req.params.holdId);
+    if (!hold) return res.status(404).json({ error: "Hold not found" });
+
+    const note = hold.note;
+    hold.deleteOne();
+    addTimeline(order, "Hold Deleted", `Problem/Hold deleted: ${note}`);
+    await order.save();
+    res.json(order);
+  } catch (err) {
+    console.error("Delete hold error:", err);
+    res.status(500).json({ error: "Failed to delete hold" });
+  }
+});
+
 // UPLOAD FILE (to Google Drive)
 router.post(
   "/:id/upload-drive",

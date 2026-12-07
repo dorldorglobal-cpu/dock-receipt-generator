@@ -527,6 +527,22 @@ export default function OrderDetails() {
     setResolvingHold(null);
   };
 
+  // Undo a resolve clicked by accident, or delete an entry outright
+  const changeHold = async (holdId, action) => {
+    if (action === "delete" && !window.confirm("Delete this Problem/Hold entry?")) return;
+    setResolvingHold(holdId);
+    try {
+      const res = await fetch(`${API}/api/orders/${id}/holds/${holdId}${action === "reopen" ? "/reopen" : ""}`,
+        { method: action === "reopen" ? "PATCH" : "DELETE" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Failed to ${action} hold`);
+      setOrder(data);
+    } catch (e) {
+      setMessage("❌ " + e.message);
+    }
+    setResolvingHold(null);
+  };
+
   const [towingVerify, setTowingVerify] = useState(null);
   const [dispatchWarnings, setDispatchWarnings] = useState(null);
   // { dispatchCost, currentCost, pickupCity, pol }
@@ -2854,9 +2870,23 @@ export default function OrderDetails() {
                   {resolvedHolds.length} resolved
                 </summary>
                 {resolvedHolds.map(h => (
-                  <div key={h._id} style={{ fontSize:12, color:"var(--text-muted)", padding:"4px 0 4px 4px" }}>
-                    {h.note} — {new Date(h.createdAt).toLocaleDateString("en-US",{month:"short",day:"numeric"})} → resolved{" "}
-                    {new Date(h.resolvedAt).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}
+                  <div key={h._id} style={{ display:"flex", alignItems:"center", gap:8, fontSize:12, color:"var(--text-muted)", padding:"4px 0 4px 4px" }}>
+                    <span style={{ flex:1 }}>
+                      {h.note} — {new Date(h.createdAt).toLocaleDateString("en-US",{month:"short",day:"numeric"})} → resolved{" "}
+                      {new Date(h.resolvedAt).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}
+                    </span>
+                    <button onClick={() => changeHold(h._id, "reopen")} disabled={resolvingHold === h._id}
+                      title="Undo resolve — put this problem back as open"
+                      style={{ padding:"2px 8px", borderRadius:6, border:"1px solid rgba(248,113,113,0.4)",
+                        background:"none", color:"#f87171", cursor:"pointer", fontSize:11, fontWeight:600, whiteSpace:"nowrap" }}>
+                      ↺ Undo Resolve
+                    </button>
+                    <button onClick={() => changeHold(h._id, "delete")} disabled={resolvingHold === h._id}
+                      title="Delete this entry"
+                      style={{ padding:"2px 8px", borderRadius:6, border:"1px solid var(--border)",
+                        background:"none", color:"var(--text-muted)", cursor:"pointer", fontSize:11, whiteSpace:"nowrap" }}>
+                      ✕ Delete
+                    </button>
                   </div>
                 ))}
               </details>
