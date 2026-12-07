@@ -1328,7 +1328,37 @@ app.post("/api/orders/:id/post-to-central-dispatch", express.json(), async (req,
 app.post("/api/send-sms", express.json(), async (req, res) => {
   const { body } = req.body;
   if (!body) return res.status(400).json({ error: "body required" });
-  const numbers = ["9172003998@tmomail.net", "9176811442@tmomail.net"];
+  const officeNumbers = ["+19172003998", "+19176811442"];
+
+  // SignalWire (preferred): texts come from our own number. Needs SIGNALWIRE_PROJECT_ID,
+  // SIGNALWIRE_API_TOKEN and SIGNALWIRE_SPACE_URL (e.g. yourspace.signalwire.com).
+  const swProject = process.env.SIGNALWIRE_PROJECT_ID;
+  const swToken   = process.env.SIGNALWIRE_API_TOKEN;
+  const swSpace   = (process.env.SIGNALWIRE_SPACE_URL || "").replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  const swFrom    = process.env.SIGNALWIRE_FROM_NUMBER || "+17329606247";
+  if (swProject && swToken && swSpace) {
+    try {
+      const auth = Buffer.from(`${swProject}:${swToken}`).toString("base64");
+      const url  = `https://${swSpace}/api/laml/2010-04-01/Accounts/${swProject}/Messages.json`;
+      await Promise.all(officeNumbers.map(async to => {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "Authorization": `Basic ${auth}`, "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ From: swFrom, To: to, Body: body }).toString(),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.message || `SignalWire HTTP ${r.status}`);
+      }));
+      console.log("[SMS] Sent via SignalWire:", body.slice(0, 80));
+      return res.json({ success: true, via: "signalwire" });
+    } catch (err) {
+      console.error("[SMS] SignalWire error:", err.message);
+      return res.status(500).json({ error: "SignalWire: " + err.message });
+    }
+  }
+
+  // Fallback: carrier email-to-SMS gateway via Gmail
+  const numbers = officeNumbers.map(n => `${n.slice(2)}@tmomail.net`);
   try {
     const accessToken = await getGmailAccessToken();
     await Promise.all(numbers.map(to => {
