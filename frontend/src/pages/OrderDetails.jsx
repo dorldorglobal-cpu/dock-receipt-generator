@@ -52,7 +52,7 @@ const feeRows = [
   ["customsDemurrageFee", "Customs Demurrage Fee",         {}],
   ["customsHoldingFee",   "Customs Holding Fee",           {}],
   ["vesselRolloverFee",   "Vessel Rollover Fee",           {}],
-  ["blFedexFee",          "FedEx/Mailing Fee",             { defaultSell: 35   }],
+  ["blFedexFee",          "FedEx/Mailing Fee",             { defaultSell: 35, defaultCost: 11.80 }],
   ["noTitleDeliveryFee",  "No Title Delivery at Port Fee", { defaultSell: 75   }],
   ["ctnFee",              "CTN Fee",                       { defaultSell: 75   }],
   ["dryRunFee",           "Dry Run Fee",                   { defaultSell: 75   }],
@@ -68,6 +68,22 @@ const NO_SPLIT_FEES = feeRows.map(([k]) => k).filter(k => !SPLIT_FEES.includes(k
 // Towing sold for $500 or less: Ghana's profit on the tow is $150 (Ghana Cost = sell − 150),
 // unless our real profit is already under $150 — then real cost. Same as backend ghanaTowAuto.
 const ghanaTowAuto = (sell, cost) => (sell > 0 && sell <= 500 ? Math.max(cost, sell - 150) : cost);
+
+// No Title delivery at the port — sell $75 everywhere. Cost: Sallaum $25 (Baltimore:
+// Tartan $75, APS/Tradepoint $47.50), ACL $30. Providence (Sallaum & ACL) takes no
+// units without a title → { providence: true }.
+function noTitleDeliveryRate({ line, pol, terminal }) {
+  const isAcl = /\b(ACL|GRIMALDI)\b/i.test(line || "");
+  const isSallaum = /SALLAUM/i.test(line || "");
+  const where = `${pol || ""} ${terminal || ""}`;
+  if (/PROVIDENCE/i.test(where) && (isAcl || isSallaum)) return { providence: true };
+  if (isAcl) return { sell: 75, cost: 30 };
+  if (isSallaum) {
+    if (/BALTIMORE/i.test(where)) return { sell: 75, cost: /\bAPS\b|TRADEPOINT|ATLANTIC/i.test(terminal || "") ? 47.5 : 75 };
+    return { sell: 75, cost: 25 };
+  }
+  return null;
+}
 
 const defaultCharges = {
   towingCharge: "0.00",
@@ -1715,6 +1731,13 @@ export default function OrderDetails() {
     if (ordLine && termLine && ordLine !== termLine)
       drWarnings.push(`⚠️ Shipping line mismatch: the order is ${ordLine}, delivery terminal is ${termLine}`);
 
+    // No-title unit at Providence — neither Sallaum nor ACL accepts it there
+    const ntRate = /^no title$/i.test(payload.titleStatus || order.titleStatus || "")
+      ? noTitleDeliveryRate({ line: payload.shippingLine || order.shippingLine, pol: payload.portOfLoading || order.pol, terminal: payload.deliveryName || order.deliveryLocation })
+      : null;
+    if (ntRate?.providence)
+      drWarnings.push("⛔ NO TITLE at Providence — Sallaum and ACL do not accept units without the title there.");
+
     // Consignee mismatch between DR payload and order
     const drConsignee  = (payload.consigneeName || "").toUpperCase().trim();
     const ordConsignee = (order.consigneeName   || "").toUpperCase().trim();
@@ -1857,9 +1880,21 @@ export default function OrderDetails() {
       });
     }
 
+    // No-title DR → No Title Delivery at Port fee on the invoice (sell $75, cost by line/port)
+    let feeCharges = charges;
+    if (ntRate && !ntRate.providence && !(Number(charges.noTitleDeliveryFee) > 0)) {
+      feeCharges = { ...charges, noTitleDeliveryFee: String(ntRate.sell), noTitleDeliveryFeeCost: ntRate.cost.toFixed(2) };
+      setCharges(feeCharges);
+      fetch(`${API}/api/orders/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ charges: feeCharges }),
+      });
+    }
+
     // Auto-add Non-runner Fee or Forklift Fee to charges if condition is set and fee not yet applied
     if (condition === "nonrunner" && (!charges.nonRunnerFee || Number(charges.nonRunnerFee) === 0)) {
-      const newCharges = { ...charges, nonRunnerFee: "400" };
+      const newCharges = { ...feeCharges, nonRunnerFee: "400" };
       setCharges(newCharges);
       fetch(`${API}/api/orders/${id}`, {
         method: "PUT",
@@ -1867,7 +1902,7 @@ export default function OrderDetails() {
         body: JSON.stringify({ charges: newCharges }),
       });
     } else if (condition === "forklift" && (!charges.forkliftFee || Number(charges.forkliftFee) === 0)) {
-      const newCharges = { ...charges, forkliftFee: "500" };
+      const newCharges = { ...feeCharges, forkliftFee: "500" };
       setCharges(newCharges);
       fetch(`${API}/api/orders/${id}`, {
         method: "PUT",
@@ -6307,9 +6342,16 @@ export default function OrderDetails() {
                       onFocus={() => {
                         if (opts.defaultSell && sellVal === 0) {
                           updateCharge(key, String(opts.defaultSell));
+                          if (opts.defaultCost && Number(charges[key + "Cost"] || 0) === 0)
+                            updateCharge(key + "Cost", Number(opts.defaultCost).toFixed(2));
                         }
                       }}
-                      onChange={e => updateCharge(key, e.target.value)}
+                      onChange={e => {
+                        updateCharge(key, e.target.value);
+                        // Fee added → its standard cost comes with it (e.g. FedEx/Mailing $11.80)
+                        if (opts.defaultCost && Number(e.target.value) > 0 && Number(charges[key + "Cost"] || 0) === 0)
+                          updateCharge(key + "Cost", Number(opts.defaultCost).toFixed(2));
+                      }}
                       style={{ padding:"7px 8px", fontSize:13, textAlign:"right",
                         border:"1px solid var(--border)", borderRadius:5,
                         background:"var(--bg-input)", color:"var(--accent)" }}

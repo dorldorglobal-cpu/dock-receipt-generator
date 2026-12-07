@@ -260,4 +260,31 @@ orderSchema.pre("save", function () {
   require("../utils/ghanaLines").applyGhanaLine(this);
 });
 
+// Copart no longer hands titles over at the yard — they mail / FedEx them. Every new
+// Copart order starts as No Title (with its No Title hold) and carries the FedEx/Mailing
+// fee ($35 sell / $11.80 cost). And any time the FedEx/Mailing fee is on the invoice
+// without a cost, its cost is $11.80.
+const FEDEX_SELL = "35", FEDEX_COST = "11.80";
+orderSchema.pre("save", function () {
+  const ch = { ...(this.charges || {}) };
+  let chChanged = false;
+
+  if (this.isNew && /COPART/i.test(`${this.pickupLocation || ""} ${this.pickupName || ""}`)) {
+    if (this.titleStatus !== "No Title") {
+      this.titleStatus = "No Title";
+      this.timeline = this.timeline || [];
+      this.timeline.push({ action: "Title Status", details: "Copart order → No Title automatically (Copart mails/FedExes titles).", createdAt: new Date() });
+    }
+    if (!(this.holds || []).some(h => h.holdType === "No Title" && !h.resolvedAt)) {
+      this.holds.push({ holdType: "No Title", note: "No Title" });
+    }
+    if (!(Number(ch.blFedexFee) > 0)) { ch.blFedexFee = FEDEX_SELL; chChanged = true; }
+  }
+
+  if (Number(ch.blFedexFee) > 0 && !(Number(ch.blFedexFeeCost) > 0)) {
+    ch.blFedexFeeCost = FEDEX_COST; chChanged = true;
+  }
+  if (chChanged) { this.charges = ch; this.markModified("charges"); }
+});
+
 module.exports = mongoose.model("Order", orderSchema);
