@@ -266,6 +266,41 @@ function AttachmentsCard({ expId, attachments, onUpdate }) {
   );
 }
 
+// Payment-proof import: add an email for a vendor with none on file. Saves it to
+// the vendor record, then the vendor moves into the "Will email" list.
+function ProofVendorEmailAdd({ vendor, onSaved }) {
+  const [email, setEmail] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState("");
+  const save = async () => {
+    const v = email.trim();
+    if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(v)) { setErr("Enter a valid email"); return; }
+    setSaving(true); setErr("");
+    try {
+      const r = await fetch(`${API}/api/vendors/save-emails`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: [{ vendor, email: v }] }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      if (!d.saved) throw new Error("Vendor not found");
+      onSaved(v);
+    } catch (e) { setErr(e.message); }
+    setSaving(false);
+  };
+  return (
+    <div style={{ display:"flex", alignItems:"center", gap:6, marginTop:4, flexWrap:"wrap" }}>
+      <span style={{ fontWeight:600, color:"var(--text-primary)", minWidth:110 }}>{vendor}</span>
+      <input type="email" value={email} placeholder="Add email…" disabled={saving}
+        onChange={e => { setEmail(e.target.value); setErr(""); }}
+        onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); save(); } }}
+        style={{ fontSize:12, padding:"3px 6px", border:"1px solid var(--border)", borderRadius:4, width:220 }} />
+      <button onClick={save} disabled={saving || !email.trim()}
+        style={{ fontSize:12, padding:"3px 10px", background:"#2563eb", color:"#fff", border:"none", borderRadius:4, fontWeight:600, cursor:"pointer", opacity:(saving || !email.trim()) ? 0.6 : 1 }}>
+        {saving ? "Saving…" : "Save to vendor"}
+      </button>
+      {err && <span style={{ color:"#dc2626" }}>{err}</span>}
+    </div>
+  );
+}
+
 function Modal({ title, onClose, children }) {
   useEffect(() => {
     const handler = (e) => e.key === "Escape" && onClose();
@@ -2854,7 +2889,13 @@ export default function Expenses() {
                                 </div>
                               )}
                               {noEmail.length > 0 && (
-                                <div style={{ color:"var(--warning)" }}>No email on file (skipped): {noEmail.join(", ")}</div>
+                                <div style={{ marginTop:2 }}>
+                                  <div style={{ color:"var(--warning)" }}>No email on file (skipped unless you add one):</div>
+                                  {noEmail.map(n => (
+                                    <ProofVendorEmailAdd key={n} vendor={n}
+                                      onSaved={email => setProofVendorEmails(e => ({ ...e, [n]: email }))} />
+                                  ))}
+                                </div>
                               )}
                             </>
                           );
