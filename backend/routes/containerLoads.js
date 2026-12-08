@@ -1422,6 +1422,22 @@ function parseBLText(text, filename = "") {
   // Format C (Sallaum): "5. DOCUMENT NUMBER: XXXXX"
   // Format D (Hapag-Lloyd): "B/L-No. HLCUBSC2607BEAK3" alphanumeric
   let bookingNumber = inline(/BOOKING\s*(?:NO|NUMBER|#)[.:\s]+(\d{7,12})/i);
+  // Hapag-Lloyd: the booking no. is the "Carrier's Reference" (8 digits), which
+  // pdf-parse glues onto the B/L no.: "98667584HLCUBSC261271085". Take the booking
+  // no., not the B/L no.
+  const isHapag = /HAPAG|\bHLC[A-Z]{1,3}[A-Z0-9]{6,}/i.test(t);
+  if (!bookingNumber && isHapag) {
+    const glued = t.match(/(?<!\d)(\d{8})\s*HLC[A-Z0-9]{8,20}/);
+    if (glued) bookingNumber = glued[1];
+    else {
+      for (let i = 0; i < lines.length - 1; i++) {
+        if (/Carrier.s\s+Reference/i.test(lines[i])) {
+          const m = (lines[i].replace(/.*Reference:?/i, "") + " " + lines[i + 1]).match(/(?<!\d)(\d{8})(?!\d)/);
+          if (m) { bookingNumber = m[1]; break; }
+        }
+      }
+    }
+  }
   if (!bookingNumber) {
     for (let i = 0; i < lines.length - 1; i++) {
       if (/BOOKING\s*NO/i.test(lines[i])) {
@@ -1606,7 +1622,7 @@ function parseBLText(text, filename = "") {
   else if (/^233/.test(bn))               shippingLine = "OOCL";
   else if (/^(NAM|CMAU)/i.test(bn))       shippingLine = "CMA CGM";
   else if (/^27[24]/.test(bn))            shippingLine = "MAERSK";
-  else if (/^(HLCU|HLCB)/i.test(bn))      shippingLine = "HAPAG LLOYD";
+  else if (/^(HLCU|HLCB)/i.test(bn) || isHapag) shippingLine = "HAPAG LLOYD";
 
   return {
     containerNumber: clean(containerNumber, 20),
