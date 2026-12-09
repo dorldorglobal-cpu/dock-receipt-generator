@@ -139,6 +139,15 @@ const orderSchema = new mongoose.Schema(
     isSubLot:       { type: Boolean, default: false },
     subLotMainYard: { type: String, default: "" },
 
+    // Listing posted through the Central Dispatch Listings API (routes/cdListing.js)
+    cdListing: {
+      listingId:     { type: String, default: "" },
+      marketplaceId: { type: Number },
+      price:         { type: Number },
+      postedAt:      { type: Date, default: null },
+      postingAt:     { type: Date, default: null }, // lock against double posting
+    },
+
     // From the Central Dispatch sheet
     dispatchCarrier:      { type: String, default: "" }, // hauling company
     dispatchPickupDate:   { type: String, default: "" }, // ISO yyyy-mm-dd

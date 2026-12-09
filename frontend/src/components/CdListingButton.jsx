@@ -1,0 +1,91 @@
+import React, { useState } from "react";
+
+const TERMS = [
+  ["IMMEDIATELY", "Immediately"], ["TWO_BUSINESS_DAYS", "2 business days"], ["FIVE_BUSINESS_DAYS", "5 business days"],
+  ["TEN_BUSINESS_DAYS", "10 business days"], ["FIFTEEN_BUSINESS_DAYS", "15 business days"], ["THIRTY_BUSINESS_DAYS", "30 business days"],
+];
+
+const field = { width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #475569", background: "#0f172a", color: "white", fontSize: 14, boxSizing: "border-box" };
+const btn = { padding: "10px 14px", borderRadius: 10, border: "none", color: "white", cursor: "pointer", fontSize: 13 };
+
+// Preview of the Central Dispatch listing; nothing is sent until "Post" is clicked.
+export default function CdListingButton({ api, orderId, onMessage }) {
+  const [data, setData] = useState(null);
+  const [price, setPrice] = useState("");
+  const [paymentTime, setPaymentTime] = useState("TWO_BUSINESS_DAYS");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const open = async () => {
+    setError("");
+    try {
+      const res = await fetch(`${api}/api/orders/${orderId}/cd-listing`);
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Failed");
+      setData(d);
+      setPrice(d.listing.price.total > 0 ? String(d.listing.price.total) : "");
+      setPaymentTime(d.listing.price.balance.paymentTime);
+    } catch (e) { onMessage("❌ Central Dispatch: " + e.message); }
+  };
+
+  const post = async () => {
+    setBusy(true); setError("");
+    try {
+      const res = await fetch(`${api}/api/orders/${orderId}/cd-listing`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ price, paymentTime }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Failed");
+      setData(null);
+      onMessage(`✅ Posted to Central Dispatch (listing ${d.listingId})`);
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+
+  const l = data?.listing;
+  const place = (s) => [s.locationName, s.address, s.city, s.state, s.postalCode].filter(Boolean).join(", ");
+  const v = l?.vehicles[0];
+  // The price problem is judged from what is typed, the rest from the order
+  const problems = (data?.problems || []).filter((p) => p !== "Enter the carrier pay.");
+  const alreadyPosted = data?.posted && data.posted.marketplaceId === data.marketplaceId;
+  const canPost = data?.configured && !problems.length && Number(price) > 0 && !alreadyPosted && !busy;
+
+  return (
+    <>
+      <button onClick={open} style={{ ...btn, background: "#b45309" }}>🚚 CD Listing</button>
+      {data && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div style={{ background: "#1e293b", color: "white", borderRadius: 14, padding: 20, width: "100%", maxWidth: 480, maxHeight: "90vh", overflowY: "auto", fontSize: 14 }}>
+            <h3 style={{ marginTop: 0 }}>Central Dispatch listing {l.externalId}</h3>
+            <div style={{ marginBottom: 10, color: data.isPublic ? "#fbbf24" : "#60a5fa", fontWeight: 600 }}>
+              {!data.configured ? "Not set up yet — preview only" : data.isPublic ? "PUBLIC board — carriers will see this" : `Test marketplace ${data.marketplaceId}`}
+            </div>
+            <p><b>Vehicle:</b> {[v.year, v.make, v.model, v.color].filter(Boolean).join(" ")} {v.vin} {v.isInoperable ? "(inoperable)" : ""}</p>
+            <p><b>Pickup:</b> {place(l.stops[0])}</p>
+            <p><b>Delivery:</b> {place(l.stops[1])}</p>
+            {l.transportationReleaseNotes && <p><b>Carrier-only notes:</b> {l.transportationReleaseNotes}</p>}
+            <label>Carrier pay ($)
+              <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} style={field} />
+            </label>
+            <label style={{ display: "block", marginTop: 10 }}>Pay by ACH after delivery
+              <select value={paymentTime} onChange={(e) => setPaymentTime(e.target.value)} style={field}>
+                {TERMS.map(([val, text]) => <option key={val} value={val}>{text}</option>)}
+              </select>
+            </label>
+            {data.warnings.map((w) => <p key={w} style={{ color: "#fbbf24" }}>⚠ {w}</p>)}
+            {problems.map((p) => <p key={p} style={{ color: "#f87171" }}>✖ {p}</p>)}
+            {alreadyPosted && <p style={{ color: "#34d399" }}>Already posted: listing {data.posted.listingId} at ${data.posted.price}.</p>}
+            {error && <p style={{ color: "#f87171", wordBreak: "break-word" }}>{error}</p>}
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
+              <button onClick={() => setData(null)} style={{ ...btn, background: "#475569" }}>Close</button>
+              <button onClick={post} disabled={!canPost} style={{ ...btn, background: "#059669", opacity: canPost ? 1 : 0.4 }}>
+                {busy ? "Posting…" : "Post to Central Dispatch"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

@@ -4,6 +4,7 @@ import { authUrl } from "../lib/auth";
 import { findTowRate } from "../lib/towRates";
 import { portLineFromDelivery, lineFromText, polFromText } from "../lib/ports";
 import { VendorAcct } from "../components/VendorAcct";
+import CdListingButton from "../components/CdListingButton";
 
 // Order dates are stored as "11/30/2026" (M/D/YYYY); date inputs need "2026-11-30".
 const toISODate = (s) => {
@@ -2995,6 +2996,7 @@ export default function OrderDetails() {
             border: "none", background: "#0369a1", color: "white", cursor: "pointer", fontSize: "13px" }}>
           {order.aesItn ? "AES ITN ✓" : (order.aesFiling && order.aesFiling.status === "handed_off") ? "AES — awaiting ITN" : "File AES"}
         </button>
+        <CdListingButton api={API} orderId={id} onMessage={setMessage} />
         <button onClick={async () => {
           const base = drPayload || order;
           const ymm = base.vehicleYearMakeModel || `${base.year||""} ${base.make||""} ${base.model||""}`.trim();
