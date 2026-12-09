@@ -116,7 +116,7 @@ function buildListing(order, opts = {}) {
   // RORO cars go to the port; container cars go to a warehouse (unless the port fallback is used)
   const isPort = order.requestType === "RORO" || useFallback;
 
-  const loadId = clean(isPort ? `${ref}PORT` : ref, 50);
+  const loadId = clean(isPort ? `${ref} PORT` : ref, 50);
 
   const listing = {
     // CD's screen shows shipperOrderId as the Load ID, so both carry the same value
