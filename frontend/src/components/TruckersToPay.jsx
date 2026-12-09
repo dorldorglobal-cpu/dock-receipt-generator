@@ -235,6 +235,18 @@ export default function TruckersToPay({ onClose, onPaid }) {
                   <input type="checkbox" checked={allPicked} onChange={() => toggleGroup(g)} title="Select all units for this trucker" />
                   <span style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <strong style={{ fontSize: 14 }}>{g.vendor}</strong>
+                    {(() => {
+                      const an = g.bills.find(b => b.accountName)?.accountName;
+                      if (!an) return null;
+                      const n = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+                      const diff = n(an) !== n(g.vendor);
+                      return (
+                        <span title="Name on their bank account" style={{ fontSize: 12, fontWeight: diff ? 700 : 500, padding: "2px 8px", borderRadius: 4,
+                          background: diff ? "rgba(220,38,38,0.12)" : "transparent", color: diff ? "#dc2626" : "var(--text-muted)" }}>
+                          🏦 Acct: {an}
+                        </span>
+                      );
+                    })()}
                     {g.bills.filter(b => b.payNote).map(b => (
                       <span key={b._id} style={{ fontSize: 12, fontWeight: 600, padding: "2px 8px", borderRadius: 4, background: "rgba(245,158,11,0.16)", color: "#b45309" }}>
                         📝 {g.bills.length > 1 ? `#${b.orderRef}: ` : ""}{b.payNote}
