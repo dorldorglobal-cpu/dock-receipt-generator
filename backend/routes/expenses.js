@@ -306,11 +306,24 @@ router.get("/to-pay", async (req, res) => {
       .select("refNumber year make model vin pickupCity pickupState pickupLocation").lean();
     const byRef  = Object.fromEntries(orders.map(o => [o.refNumber, o]));
 
+    // Name on the vendor's bank account (shown on the printout in case it differs from the vendor name)
+    const { makeCanonicalizer } = require("../utils/vendorMatch");
+    const canon = await makeCanonicalizer();
+    const acctRecs = await Vendor.find({ bankAccountName: { $nin: ["", null] } }).select("name bankAccountName").lean();
+    const acctByName = new Map(acctRecs.map(r => [String(r.name).toLowerCase().trim(), r.bankAccountName]));
+    const acctCache = new Map();
+    const acctName = (v) => {
+      if (!v) return "";
+      if (!acctCache.has(v)) acctCache.set(v, acctByName.get(String(canon(v) || "").toLowerCase().trim()) || "");
+      return acctCache.get(v);
+    };
+
     res.json(bills.map(b => {
       const o = byRef[b.orderRef] || {};
       return {
         _id:           b._id,
         vendor:        b.vendor || "—",
+        accountName:   acctName(b.vendor),
         orderRef:      b.orderRef || "",
         orderId:       b.orderId || null,
         invoiceNumber: b.invoiceNumber || "",

@@ -164,12 +164,16 @@ export default function TruckersToPay({ onClose, onPaid }) {
     const byVendor = new Map();
     for (const r of pickedRows) {
       const key = r.vendor.toLowerCase().replace(/\s+/g, " ").trim();
-      if (!byVendor.has(key)) byVendor.set(key, { vendor: r.vendor, bills: [] });
+      if (!byVendor.has(key)) byVendor.set(key, { vendor: r.vendor, accountName: r.accountName || "", bills: [] });
       byVendor.get(key).bills.push(r);
     }
     const ticked = [...byVendor.values()].map(g => ({ ...g, owed: g.bills.reduce((s, b) => s + b.owed, 0) }));
+    const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    // Name on the bank account next to the vendor — highlighted when it's not the same name
+    const acct = (g) => !g.accountName ? ` <span class="acct none">(no account name on file)</span>`
+      : ` <span class="acct${norm(g.accountName) === norm(g.vendor) ? "" : " diff"}">· Acct: ${esc(g.accountName)}</span>`;
     const body = ticked.map(g => `
-      <h3>${esc(g.vendor)} — ${esc(fmt$(g.owed))} <span>(${g.bills.length} unit${g.bills.length === 1 ? "" : "s"})</span>${
+      <h3>${esc(g.vendor)}${acct(g)} — ${esc(fmt$(g.owed))} <span>(${g.bills.length} unit${g.bills.length === 1 ? "" : "s"})</span>${
         g.bills.filter(b => b.payNote).map(b => ` <em class="pn">📝 ${g.bills.length > 1 ? `#${esc(b.orderRef)}: ` : ""}${esc(b.payNote)}</em>`).join("")}</h3>
       <table><tr><th></th><th>Order</th><th>Vehicle</th><th>VIN</th><th>Pickup</th><th>Billed</th><th>Owed</th></tr>
       ${g.bills.map(b => `<tr><td>☐</td><td>${esc(b.orderRef)}</td><td>${esc(b.vehicle)}</td><td>${esc(b.vin.slice(-6))}</td>
@@ -179,7 +183,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
     const total = ticked.reduce((s, g) => s + g.owed, 0);
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Truckers to Pay</title><style>
       body{font-family:Arial,sans-serif;font-size:12px;margin:24px;color:#111}h1{font-size:18px;margin:0 0 4px}
-      h3{font-size:14px;margin:18px 0 4px}h3 span{font-weight:normal;color:#555}h3 em.pn{font-style:normal;color:#b45309;margin-left:10px;background:#fef3c7;padding:1px 6px;border-radius:4px}table{border-collapse:collapse;width:100%}
+      h3{font-size:14px;margin:18px 0 4px}h3 span{font-weight:normal;color:#555}h3 span.acct{color:#111}h3 span.acct.diff{color:#b91c1c;font-weight:bold}h3 span.acct.none{color:#999;font-size:11px}h3 em.pn{font-style:normal;color:#b45309;margin-left:10px;background:#fef3c7;padding:1px 6px;border-radius:4px}table{border-collapse:collapse;width:100%}
       th,td{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left}th{font-size:11px;color:#555}</style></head><body>
       <h1>Truckers to Pay</h1><div>${esc(new Date().toLocaleDateString())} · ${units} unit${units === 1 ? "" : "s"} · ${ticked.length} trucker${ticked.length === 1 ? "" : "s"} · <strong>${esc(fmt$(total))}</strong></div>${body}
       <script>window.onload=()=>window.print()</script></body></html>`);
