@@ -281,6 +281,12 @@ orderSchema.pre("save", function () {
     if (!(Number(ch.blFedexFee) > 0)) { ch.blFedexFee = FEDEX_SELL; chChanged = true; }
   }
 
+  // Self Tow (Self Dispatch): towing is always $100 sell / $0 cost, not the towing list
+  // price — set when the order is created that way or switched to it
+  if (this.dispatchMethod === "Self Dispatch" && (this.isNew || this.isModified("dispatchMethod"))) {
+    if (ch.towingCharge !== "100" || ch.towingCost !== "0") { ch.towingCharge = "100"; ch.towingCost = "0"; chChanged = true; }
+  }
+
   if (Number(ch.blFedexFee) > 0 && !(Number(ch.blFedexFeeCost) > 0)) {
     ch.blFedexFeeCost = FEDEX_COST; chChanged = true;
   }

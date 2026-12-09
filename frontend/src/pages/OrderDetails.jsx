@@ -748,9 +748,11 @@ export default function OrderDetails() {
     if (data.requestType === "Inland Only") return; // no ocean freight for inland orders
 
     // "" means user explicitly cleared — don't refill. null/undefined/"0" means never set.
-    const needsTowing     = currentCharges.towingCharge !== "" && (!currentCharges.towingCharge || Number(currentCharges.towingCharge) === 0);
+    // Self Tow: towing stays $100 sell / $0 cost (set by the server) — never the towing list price
+    const selfTow         = (data.dispatchMethod || "") === "Self Dispatch";
+    const needsTowing     = !selfTow && currentCharges.towingCharge !== "" && (!currentCharges.towingCharge || Number(currentCharges.towingCharge) === 0);
     const needsOcean      = currentCharges.oceanFreight !== "" && (!currentCharges.oceanFreight || Number(currentCharges.oceanFreight) === 0);
-    const needsTowingCost = currentCharges.towingCost   !== "" && (!currentCharges.towingCost   || Number(currentCharges.towingCost)   === 0);
+    const needsTowingCost = !selfTow && currentCharges.towingCost   !== "" && (!currentCharges.towingCost   || Number(currentCharges.towingCost)   === 0);
     const needsOceanCost  = currentCharges.oceanCost    !== "" && (!currentCharges.oceanCost    || Number(currentCharges.oceanCost)    === 0);
     if (!needsTowing && !needsOcean && !needsTowingCost && !needsOceanCost) return;
 
