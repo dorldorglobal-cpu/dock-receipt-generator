@@ -6,6 +6,7 @@ const TERMS = [
 ];
 
 const field = { width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #475569", background: "#0f172a", color: "white", fontSize: 14, boxSizing: "border-box" };
+const text = { color: "#e2e8f0" };
 const btn = { padding: "10px 14px", borderRadius: 10, border: "none", color: "white", cursor: "pointer", fontSize: 13 };
 
 // Preview of the Central Dispatch listing; nothing is sent until "Post" is clicked.
@@ -57,14 +58,14 @@ export default function CdListingButton({ api, orderId, onMessage }) {
       {data && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
           <div style={{ background: "#1e293b", color: "white", borderRadius: 14, padding: 20, width: "100%", maxWidth: 480, maxHeight: "90vh", overflowY: "auto", fontSize: 14 }}>
-            <h3 style={{ marginTop: 0 }}>Central Dispatch listing {l.externalId}</h3>
+            <h3 style={{ marginTop: 0, color: "white" }}>Central Dispatch listing {l.externalId}</h3>
             <div style={{ marginBottom: 10, color: data.isPublic ? "#fbbf24" : "#60a5fa", fontWeight: 600 }}>
               {!data.configured ? "Not set up yet — preview only" : data.isPublic ? "PUBLIC board — carriers will see this" : `Test marketplace ${data.marketplaceId}`}
             </div>
-            <p><b>Vehicle:</b> {[v.year, v.make, v.model, v.color].filter(Boolean).join(" ")} {v.vin} {v.isInoperable ? "(inoperable)" : ""}</p>
-            <p><b>Pickup:</b> {place(l.stops[0])}</p>
-            <p><b>Delivery:</b> {place(l.stops[1])}</p>
-            {l.transportationReleaseNotes && <p><b>Carrier-only notes:</b> {l.transportationReleaseNotes}</p>}
+            <p style={text}><b>Vehicle:</b> {[v.year, v.make, v.model, v.color].filter(Boolean).join(" ")} {v.vin} {v.isInoperable ? "(inoperable)" : ""}</p>
+            <p style={text}><b>Pickup:</b> {place(l.stops[0])}</p>
+            <p style={text}><b>Delivery:</b> {place(l.stops[1])}</p>
+            {l.transportationReleaseNotes && <p style={text}><b>Carrier-only notes:</b> {l.transportationReleaseNotes}</p>}
             <label>Carrier pay ($)
               <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} style={field} />
             </label>
