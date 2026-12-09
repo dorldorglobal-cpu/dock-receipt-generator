@@ -1686,7 +1686,7 @@ export default function Expenses() {
         <div style={{ display:"flex", gap:10 }}>
           <button onClick={() => setShowToPay(true)}
             style={{ background:"#059669", color:"#fff", border:"none", borderRadius:8, padding:"10px 16px", fontSize:13, fontWeight:700, cursor:"pointer" }}>
-            🚚 Truckers to Pay
+            🚚 Vendors to Pay
           </button>
           <button onClick={() => setShowDupes(true)}
             style={{ background:"var(--bg-panel)", color:"#7c3aed", border:"1px solid #7c3aed", borderRadius:8, padding:"10px 16px", fontSize:13, fontWeight:700, cursor:"pointer" }}>
@@ -2168,7 +2168,7 @@ export default function Expenses() {
                         <React.Fragment key={i}>
                         <tr style={{opacity:row.skip?0.4:1}}>
                           <td style={{padding:"6px 7px",borderBottom:"1px solid var(--border-muted)"}}><input type="checkbox" checked={!row.skip} onChange={e=>setDispatchRows(rs=>rs.map((r,j)=>j===i?{...r,skip:!e.target.checked}:r))}/></td>
-                          <td style={{padding:"6px 7px",borderBottom:"1px solid var(--border-muted)",whiteSpace:"nowrap"}} title="Ticked on the Truckers to Pay list until it's paid">
+                          <td style={{padding:"6px 7px",borderBottom:"1px solid var(--border-muted)",whiteSpace:"nowrap"}} title="Ticked on the Vendors to Pay list until it's paid">
                             <label style={{display:"flex",alignItems:"center",justifyContent:"center",cursor:"pointer"}}>
                               <input type="checkbox" checked={row.toPay !== false} onChange={e=>setDispatchRows(rs=>rs.map((r,j)=>j===i?{...r,toPay:e.target.checked}:r))}/>
                             </label>

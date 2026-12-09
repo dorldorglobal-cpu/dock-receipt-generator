@@ -113,7 +113,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
     const risky = pickedRows.filter(r => (r.flags || []).some(f => f.level === "stop"));
     const riskNote = risky.length ? `⚠️ ${risky.length} ticked bill${risky.length === 1 ? " looks" : "s look"} wrong:\n` +
       risky.map(r => `• ${r.vendor} #${r.orderRef || "—"} ${fmt$(r.owed)} — ${r.flags.filter(f => f.level === "stop").map(f => f.text).join("; ")}`).join("\n") + "\n\n" : "";
-    const emailNote = emailOn && toEmail.length ? `\n\nAnd email a receipt to ${toEmail.length} trucker${toEmail.length === 1 ? "" : "s"}: ${toEmail.join(", ")}.` : "";
+    const emailNote = emailOn && toEmail.length ? `\n\nAnd email a receipt to ${toEmail.length} vendor${toEmail.length === 1 ? "" : "s"}: ${toEmail.join(", ")}.` : "";
     if (!window.confirm(`${riskNote}Mark ${pickedRows.length} unit${pickedRows.length === 1 ? "" : "s"} paid — ${fmt$(pickedSum)} by ${method} on ${payDate}?${emailNote}`)) return;
     setPaying(true); setMsg("");
     try {
@@ -144,7 +144,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
           const rr = await (await fetch(`${API}/api/expenses/send-payment-receipts`, { method: "POST", body: rfd })).json();
           const ok = (rr.results || []).filter(x => x.sent).length;
           const bad = (rr.results || []).filter(x => !x.sent);
-          emailed = ` · ✉️ receipt emailed to ${ok} trucker${ok === 1 ? "" : "s"}${bad.length ? ` (failed: ${bad.map(x => x.vendor).join(", ")})` : ""}`;
+          emailed = ` · ✉️ receipt emailed to ${ok} vendor${ok === 1 ? "" : "s"}${bad.length ? ` (failed: ${bad.map(x => x.vendor).join(", ")})` : ""}`;
         } catch { emailed = " · ⚠️ receipts couldn't be emailed"; }
       }
       const noEmail = emailOn ? pickedTruckers.length - toEmail.length : 0;
@@ -181,11 +181,11 @@ export default function TruckersToPay({ onClose, onPaid }) {
       </table>`).join("");
     const units = ticked.reduce((s, g) => s + g.bills.length, 0);
     const total = ticked.reduce((s, g) => s + g.owed, 0);
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Truckers to Pay</title><style>
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Vendors to Pay</title><style>
       body{font-family:Arial,sans-serif;font-size:12px;margin:24px;color:#111}h1{font-size:18px;margin:0 0 4px}
       h3{font-size:14px;margin:18px 0 4px}h3 span{font-weight:normal;color:#555}h3 span.acct{color:#111}h3 span.acct.diff{color:#b91c1c;font-weight:bold}h3 span.acct.none{color:#999;font-size:11px}h3 em.pn{font-style:normal;color:#b45309;margin-left:10px;background:#fef3c7;padding:1px 6px;border-radius:4px}table{border-collapse:collapse;width:100%}
       th,td{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left}th{font-size:11px;color:#555}</style></head><body>
-      <h1>Truckers to Pay</h1><div>${esc(new Date().toLocaleDateString())} · ${units} unit${units === 1 ? "" : "s"} · ${ticked.length} trucker${ticked.length === 1 ? "" : "s"} · <strong>${esc(fmt$(total))}</strong></div>${body}
+      <h1>Vendors to Pay</h1><div>${esc(new Date().toLocaleDateString())} · ${units} unit${units === 1 ? "" : "s"} · ${ticked.length} vendor${ticked.length === 1 ? "" : "s"} · <strong>${esc(fmt$(total))}</strong></div>${body}
       <script>window.onload=()=>window.print()</script></body></html>`);
     w.document.close();
   };
@@ -205,14 +205,14 @@ export default function TruckersToPay({ onClose, onPaid }) {
         {/* Header */}
         <div style={{ padding: "18px 22px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div style={{ flex: 1, minWidth: 200 }}>
-            <h2 style={{ margin: 0, fontSize: 18 }}>🚚 Truckers to Pay</h2>
+            <h2 style={{ margin: 0, fontSize: 18 }}>🚚 Vendors to Pay</h2>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-              {loading ? "Loading…" : `${unitCount} unit${unitCount === 1 ? "" : "s"} · ${groups.length} trucker${groups.length === 1 ? "" : "s"} · `}
+              {loading ? "Loading…" : `${unitCount} unit${unitCount === 1 ? "" : "s"} · ${groups.length} vendor${groups.length === 1 ? "" : "s"} · `}
               {!loading && <strong style={{ color: "#f87171" }}>{fmt$(totalOwed)} owed</strong>}
               {!loading && flaggedCount > 0 && <span style={{ marginLeft: 8, color: "#b45309", fontWeight: 600 }}>· ⚠️ {flaggedCount} bill{flaggedCount === 1 ? "" : "s"} to check before paying</span>}
             </div>
           </div>
-          <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search trucker, order #, VIN…" style={{ ...inp, width: 220 }} />
+          <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="Search vendor, order #, VIN…" style={{ ...inp, width: 220 }} />
           <button onClick={printList} disabled={!pickedRows.length} title={pickedRows.length ? "Print the ticked units" : "Tick the units to print"}
             style={{ ...inp, cursor: pickedRows.length ? "pointer" : "not-allowed", fontWeight: 600, opacity: pickedRows.length ? 1 : 0.5 }}>
             🖨 Print{pickedRows.length ? ` ${pickedRows.length} ticked` : ""}
@@ -224,7 +224,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
         <div style={{ overflowY: "auto", padding: "8px 22px 16px", flex: 1 }}>
           {!loading && !groups.length && (
             <div style={{ padding: 40, textAlign: "center", color: "var(--text-muted)" }}>
-              {filter ? "No units match that search." : "Nothing owed to truckers right now. 🎉"}
+              {filter ? "No units match that search." : "Nothing owed to vendors right now. 🎉"}
             </div>
           )}
           {groups.map(g => {
@@ -232,7 +232,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
             return (
               <div key={g.vendor} style={{ marginTop: 14, border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", background: "var(--bg-elevated)" }}>
-                  <input type="checkbox" checked={allPicked} onChange={() => toggleGroup(g)} title="Select all units for this trucker" />
+                  <input type="checkbox" checked={allPicked} onChange={() => toggleGroup(g)} title="Select all units for this vendor" />
                   <span style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <strong style={{ fontSize: 14 }}>{g.vendor}</strong>
                     {(() => {
@@ -313,9 +313,9 @@ export default function TruckersToPay({ onClose, onPaid }) {
           <div style={{ padding: "8px 22px", borderTop: "1px solid var(--border)", fontSize: 12 }}>
             <label style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, cursor: "pointer", marginBottom: emailOn ? 6 : 0 }}>
               <input type="checkbox" checked={emailOn} onChange={e => setEmailOn(e.target.checked)} />
-              ✉️ Email each trucker a payment receipt
+              ✉️ Email each vendor a payment receipt
               {emailOn && proof && <span style={{ fontWeight: 400, color: "var(--text-muted)" }}> — each gets the proof showing only their payment</span>}
-              {emailOn && proof && pickedTruckers.length > 1 && <span style={{ fontWeight: 400, color: "#b45309" }}> — proof not attached (it covers several truckers)</span>}
+              {emailOn && proof && pickedTruckers.length > 1 && <span style={{ fontWeight: 400, color: "#b45309" }}> — proof not attached (it covers several vendors)</span>}
             </label>
             {emailOn && (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "4px 14px" }}>
@@ -337,7 +337,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
           <div style={{ flex: 1, minWidth: 180, fontSize: 13 }}>
             {pickedRows.length
               ? <>Selected <strong>{pickedRows.length}</strong> unit{pickedRows.length === 1 ? "" : "s"} · <strong style={{ color: "#34d399" }}>{fmt$(pickedSum)}</strong>
-                  {pickedVendors.size > 1 && <span style={{ color: "#fbbf24" }}> · {pickedVendors.size} truckers</span>}</>
+                  {pickedVendors.size > 1 && <span style={{ color: "#fbbf24" }}> · {pickedVendors.size} vendors</span>}</>
               : <span style={{ color: "var(--text-muted)" }}>Tick the units you're paying</span>}
             {msg && <div style={{ fontSize: 12, marginTop: 2 }}>{msg}</div>}
           </div>

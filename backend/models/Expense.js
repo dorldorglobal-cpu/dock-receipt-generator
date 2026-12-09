@@ -93,8 +93,13 @@ const expenseSchema = new mongoose.Schema(
 
 // A new unpaid Towing / Transport bill goes on the Truckers to Pay list ticked,
 // however it was added (dispatch, Add Bill, imports) — unless toPay was set explicitly.
-expenseSchema.pre("save", function () {
-  if (this.isNew && this.$isDefault("toPay") && this.category === "Towing / Transport" && this.status !== "paid") {
+expenseSchema.pre("save", async function () {
+  if (!this.isNew || !this.$isDefault("toPay") || this.status === "paid") return;
+  if (this.category === "Towing / Transport") { this.toPay = true; return; }
+  // An ACL ocean freight / loader bill for a car the customer already paid for
+  // goes straight on the Vendors to Pay list (utils/vendorsToPay.js)
+  const { paysAfterCustomer, orderInvoicePaid } = require("../utils/vendorsToPay");
+  if (paysAfterCustomer(this) && await orderInvoicePaid({ orderId: this.orderId, orderRef: this.orderRef }).catch(() => false)) {
     this.toPay = true;
   }
 });

@@ -291,13 +291,17 @@ router.get("/to-pay", async (req, res) => {
     // A to Z also bills storage, loading, admin fees …) so the whole balance shows
     const { normVendorName } = require("../utils/vendorMatch");
     const open = { status: { $in: ["unpaid", "partial"] } };
+    // Plus any other bill that's ticked — e.g. ACL freight / loader bills queued when the
+    // customer's invoice was paid (utils/vendorsToPay.js)
+    const ticked = await Expense.find({ ...open, category: { $ne: "Towing / Transport" }, toPay: true })
+      .select("_id vendor amount paidAmount status orderRef orderId date invoiceNumber description toPay category payNote").lean();
     const towing = await Expense.find({ ...open, category: "Towing / Transport" })
       .select("_id vendor amount paidAmount status orderRef orderId date invoiceNumber description toPay category payNote").lean();
     const truckers = new Set(towing.map(b => normVendorName(b.vendor)).filter(Boolean));
     const others = (await Expense.find({ ...open, category: { $ne: "Towing / Transport" }, vendor: { $nin: ["", null] } })
       .select("_id vendor amount paidAmount status orderRef orderId date invoiceNumber description toPay category payNote").lean())
-      .filter(b => truckers.has(normVendorName(b.vendor)));
-    const bills = [...towing, ...others].sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+      .filter(b => truckers.has(normVendorName(b.vendor)) && !b.toPay);
+    const bills = [...towing, ...others, ...ticked].sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
     const { checkBills } = require("../utils/billChecks");
     const flagsById = await checkBills(bills);
 

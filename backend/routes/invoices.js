@@ -600,6 +600,9 @@ router.patch("/:id/status", async (req, res) => {
       if (status === "paid") orderUpdate.$set = { status: "Paid" };
       await Order.findByIdAndUpdate(inv.orderId, orderUpdate);
       if (status === "paid") {
+        // The car's ACL / loader bills go on the Vendors to Pay list
+        require("../utils/vendorsToPay").queueVendorBills({ orderId: inv.orderId, orderRef: inv.orderRef })
+          .catch((e) => console.warn("[vendors to pay]", e.message));
         // A release held for payment goes out now, then the order completes
         const { releaseOnPayment } = require("../utils/releaseWatch");
         releaseOnPayment(inv.orderId).catch((e) => console.warn("[releases] on payment:", e.message));
@@ -624,6 +627,9 @@ function recalcStatus(inv) {
 async function syncOrderStatus(inv) {
   if (!inv.orderId) return;
   if (inv.status === "paid") {
+    // The car's ACL / loader bills go on the Vendors to Pay list
+    await require("../utils/vendorsToPay").queueVendorBills({ orderId: inv.orderId, orderRef: inv.orderRef })
+      .catch((e) => console.warn("[vendors to pay]", e.message));
     // Completed only once the shipping line's release has also gone to the customer
     // (utils/releaseWatch.js); until then the order waits at Paid.
     const order = await Order.findById(inv.orderId).select("status release").lean();
