@@ -1,42 +1,79 @@
 /**
  * Once a customer pays for a car, the vendors holding that car get paid next:
  * the ACL ocean freight bill (ACL won't release until paid) and the container
- * loader's bill (E-Z Cargo, Savannah, iShip, Cedars …). Their unpaid bills for
- * the order get ticked onto the "Vendors to Pay" list. A bill added after the
- * invoice was already paid is ticked when it's created (models/Expense.js).
+ * loader's bill (E-Z Cargo, Savannah, iShip, Cedars …). Their unpaid bills get
+ * ticked onto the "Vendors to Pay" list. A bill added after the payment is
+ * ticked when it's created (models/Expense.js).
+ *
+ * Loader bills cover a whole container, so they're ticked only once EVERY car
+ * in the container is paid — then all the container's loader bills at once.
+ * (Sallaum is paid by check, so it's left out.)
  */
 const mongoose = require("mongoose");
 
 const ACL = /\bACL\b|grimaldi/i;
+const OPEN = { status: { $in: ["unpaid", "partial"] } };
 
-// Bills of this kind wait for the customer's payment
-const paysAfterCustomer = (b) =>
-  b.category === "Loaders & Warehouses" || (b.category === "Ocean Freight" && ACL.test(b.vendor || ""));
+const isLoader = (b) => b.category === "Loaders & Warehouses";
+const isAcl    = (b) => b.category === "Ocean Freight" && ACL.test(b.vendor || "");
+const paysAfterCustomer = (b) => isLoader(b) || isAcl(b);
 
-const billFilter = {
-  status: { $in: ["unpaid", "partial"] },
-  $or: [{ category: "Loaders & Warehouses" }, { category: "Ocean Freight", vendor: { $regex: ACL } }],
-};
+async function findOrder({ orderId, orderRef }) {
+  const Order = mongoose.model("Order");
+  if (orderId) return Order.findById(orderId).select("_id refNumber").lean();
+  if (orderRef) return Order.findOne({ refNumber: String(orderRef) }).select("_id refNumber").lean();
+  return null;
+}
 
-/** Tick the order's unpaid ACL / loader bills. → number ticked */
+const orderMatch = (orders) => ({ $or: [
+  { orderId: { $in: orders.map(o => o._id) } },
+  { orderRef: { $in: orders.map(o => o.refNumber).filter(Boolean) } },
+] });
+
+/** Is every car's invoice paid? (a car with no invoice counts as not paid) */
+async function allPaid(orders) {
+  const Invoice = mongoose.model("Invoice");
+  const invs = await Invoice.find(orderMatch(orders)).select("orderId orderRef status").lean();
+  return orders.every(o => {
+    const mine = invs.filter(i => String(i.orderId) === String(o._id) || (i.orderRef && i.orderRef === o.refNumber));
+    return mine.length > 0 && mine.every(i => i.status === "paid");
+  });
+}
+
+/** The cars whose payment frees a loader bill: the whole container, or just the car if it's not in one. */
+async function loaderGroup(order) {
+  const ContainerLoad = mongoose.model("ContainerLoad");
+  const load = await ContainerLoad.findOne({ orderIds: order._id }).select("orderIds").lean();
+  if (!load?.orderIds?.length) return [order];
+  return mongoose.model("Order").find({ _id: { $in: load.orderIds } }).select("_id refNumber").lean();
+}
+
+/** Tick what this order's payment frees up. → number of bills ticked */
 async function queueVendorBills({ orderId, orderRef } = {}) {
   const Expense = mongoose.model("Expense");
-  const or = [];
-  if (orderId) or.push({ orderId });
-  if (orderRef) or.push({ orderRef: String(orderRef) });
-  if (!or.length) return 0;
-  const r = await Expense.updateMany({ ...billFilter, toPay: { $ne: true }, $and: [{ $or: or }] }, { $set: { toPay: true } });
-  return r.modifiedCount || 0;
+  const order = await findOrder({ orderId, orderRef });
+  if (!order) return 0;
+  let n = 0;
+  if (await allPaid([order])) {
+    const r = await Expense.updateMany({ ...OPEN, toPay: { $ne: true }, category: "Ocean Freight", vendor: { $regex: ACL }, ...orderMatch([order]) },
+      { $set: { toPay: true } });
+    n += r.modifiedCount || 0;
+  }
+  const group = await loaderGroup(order);
+  if (await allPaid(group)) {
+    const r = await Expense.updateMany({ ...OPEN, toPay: { $ne: true }, category: "Loaders & Warehouses", ...orderMatch(group) },
+      { $set: { toPay: true } });
+    n += r.modifiedCount || 0;
+  }
+  return n;
 }
 
-/** Is the customer's invoice for this order already paid? */
-async function orderInvoicePaid({ orderId, orderRef } = {}) {
-  const Invoice = mongoose.model("Invoice");
-  const or = [];
-  if (orderId) or.push({ orderId });
-  if (orderRef) or.push({ orderRef: String(orderRef) });
-  if (!or.length) return false;
-  return !!(await Invoice.exists({ status: "paid", $or: or }));
+/** Should a new ACL / loader bill start ticked? */
+async function readyToPay(bill) {
+  if (!paysAfterCustomer(bill)) return false;
+  const order = await findOrder(bill);
+  if (!order) return false;
+  return allPaid(isLoader(bill) ? await loaderGroup(order) : [order]);
 }
 
-module.exports = { queueVendorBills, orderInvoicePaid, paysAfterCustomer };
+module.exports = { queueVendorBills, readyToPay, paysAfterCustomer };

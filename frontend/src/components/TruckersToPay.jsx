@@ -164,7 +164,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
     const byVendor = new Map();
     for (const r of pickedRows) {
       const key = r.vendor.toLowerCase().replace(/\s+/g, " ").trim();
-      if (!byVendor.has(key)) byVendor.set(key, { vendor: r.vendor, accountName: r.accountName || "", bills: [] });
+      if (!byVendor.has(key)) byVendor.set(key, { vendor: r.vendor, accountName: /[a-z0-9]/i.test(r.accountName || "") ? r.accountName : "", bills: [] });
       byVendor.get(key).bills.push(r);
     }
     const ticked = [...byVendor.values()].map(g => ({ ...g, owed: g.bills.reduce((s, b) => s + b.owed, 0) }));
@@ -175,9 +175,9 @@ export default function TruckersToPay({ onClose, onPaid }) {
     const body = ticked.map(g => `
       <h3>${esc(g.vendor)}${acct(g)} — ${esc(fmt$(g.owed))} <span>(${g.bills.length} unit${g.bills.length === 1 ? "" : "s"})</span>${
         g.bills.filter(b => b.payNote).map(b => ` <em class="pn">📝 ${g.bills.length > 1 ? `#${esc(b.orderRef)}: ` : ""}${esc(b.payNote)}</em>`).join("")}</h3>
-      <table><tr><th></th><th>Order</th><th>Vehicle</th><th>VIN</th><th>Pickup</th><th>Billed</th><th>Owed</th></tr>
+      <table><tr><th></th><th>Order</th><th>Vehicle</th><th>VIN</th><th>${g.bills.every(b => b.category !== "Towing / Transport") ? "Booking" : "Pickup"}</th><th>Billed</th><th>Owed</th></tr>
       ${g.bills.map(b => `<tr><td>☐</td><td>${esc(b.orderRef)}</td><td>${esc(b.vehicle)}</td><td>${esc(b.vin.slice(-6))}</td>
-        <td>${esc(b.pickup)}</td><td>${esc(fmtDate(b.date))}</td><td>${esc(fmt$(b.owed))}${b.status === "partial" ? " (bal.)" : ""}</td></tr>`).join("")}
+        <td>${esc(b.category !== "Towing / Transport" ? (b.booking || "—") : b.pickup)}</td><td>${esc(fmtDate(b.date))}</td><td>${esc(fmt$(b.owed))}${b.status === "partial" ? " (bal.)" : ""}</td></tr>`).join("")}
       </table>`).join("");
     const units = ticked.reduce((s, g) => s + g.bills.length, 0);
     const total = ticked.reduce((s, g) => s + g.owed, 0);
@@ -236,7 +236,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
                   <span style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <strong style={{ fontSize: 14 }}>{g.vendor}</strong>
                     {(() => {
-                      const an = g.bills.find(b => b.accountName)?.accountName;
+                      const an = g.bills.map(b => b.accountName).find(a => /[a-z0-9]/i.test(a || ""));
                       if (!an) return null;
                       const n = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
                       const diff = n(an) !== n(g.vendor);
@@ -259,7 +259,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
                 <table style={{ width: "100%", borderCollapse: "collapse" }}>
                   <thead>
                     <tr><th style={{ ...th, width: 28 }}></th><th style={th}>Order</th><th style={th}>Vehicle</th><th style={th}>VIN</th>
-                      <th style={th}>Pickup</th><th style={th}>Billed</th><th style={{ ...th, textAlign: "right" }}>Owed</th></tr>
+                      <th style={th}>{g.bills.every(b => b.category !== "Towing / Transport") ? "Booking" : "Pickup"}</th><th style={th}>Billed</th><th style={{ ...th, textAlign: "right" }}>Owed</th></tr>
                   </thead>
                   <tbody>
                     {g.bills.map(b => {
@@ -289,7 +289,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
                               </div>
                             ))}</td>
                           <td style={{ ...td, fontFamily: "monospace", fontSize: 12 }}>{b.vin ? b.vin.slice(-6) : "—"}</td>
-                          <td style={{ ...td, color: "var(--text-secondary)", fontSize: 12 }}>{b.pickup || "—"}</td>
+                          <td style={{ ...td, color: "var(--text-secondary)", fontSize: 12 }}>{(b.category !== "Towing / Transport" ? b.booking : b.pickup) || "—"}</td>
                           <td style={{ ...td, fontSize: 12, whiteSpace: "nowrap" }}>
                             {fmtDate(b.date)}
                             {days != null && <span style={{ marginLeft: 6, color: days > 14 ? "#f87171" : days > 7 ? "#fbbf24" : "var(--text-muted)" }}>{days}d</span>}

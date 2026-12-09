@@ -307,7 +307,7 @@ router.get("/to-pay", async (req, res) => {
 
     const refs   = [...new Set(bills.map(b => b.orderRef).filter(Boolean))];
     const orders = await Order.find({ refNumber: { $in: refs } })
-      .select("refNumber year make model vin pickupCity pickupState pickupLocation").lean();
+      .select("refNumber year make model vin pickupCity pickupState pickupLocation bookingNumber").lean();
     const byRef  = Object.fromEntries(orders.map(o => [o.refNumber, o]));
 
     // Name on the vendor's bank account (shown on the printout in case it differs from the vendor name)
@@ -336,6 +336,8 @@ router.get("/to-pay", async (req, res) => {
         vehicle:       [o.year, o.make, o.model].filter(Boolean).join(" "),
         vin:           o.vin || "",
         pickup:        [o.pickupCity, o.pickupState].filter(Boolean).join(", ") || o.pickupLocation || "",
+        // ACL / loader bills show the booking # where truckers show the pickup
+        booking:       b.category === "Towing / Transport" ? "" : (o.bookingNumber || ""),
         date:          b.date,
         amount:        b.amount,
         status:        b.status,
