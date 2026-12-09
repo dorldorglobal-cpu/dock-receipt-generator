@@ -36,7 +36,7 @@ router.post("/:id/cd-listing", async (req, res) => {
     const order = await Order.findById(req.params.id).lean();
     if (!order) return res.status(404).json({ error: "Order not found" });
 
-    const { listing, problems } = build(order, req.body || {});
+    const { listing, problems, suggested } = build(order, req.body || {});
     if (problems.length) return res.status(400).json({ error: problems.join(" ") });
 
     // Claim the order first so a double click can't post two listings. A listing
@@ -64,7 +64,11 @@ router.post("/:id/cd-listing", async (req, res) => {
 
     const where = cd.marketplace().isPublic ? "public board" : `test marketplace ${marketplaceId}`;
     await Order.updateOne({ _id: order._id }, {
-      $set: { cdListing: { listingId, marketplaceId, price: listing.price.total, postedAt: new Date(), postingAt: null } },
+      $set: { cdListing: {
+        listingId, marketplaceId, price: listing.price.total,
+        towingCost: suggested.cost, suggestedPrice: suggested.price, // price history, to learn what to post at
+        postedAt: new Date(), postingAt: null,
+      } },
       $push: { timeline: { action: "Central Dispatch", details: `Posted listing ${listingId} at $${listing.price.total} (${where}).`, createdAt: new Date() } },
     });
     res.json({ success: true, listingId });

@@ -144,6 +144,8 @@ const orderSchema = new mongoose.Schema(
       listingId:     { type: String, default: "" },
       marketplaceId: { type: Number },
       price:         { type: Number },
+      towingCost:    { type: Number }, // our cost when posted
+      suggestedPrice: { type: Number }, // starting price offered in the window
       postedAt:      { type: Date, default: null },
       postingAt:     { type: Date, default: null }, // lock against double posting
     },

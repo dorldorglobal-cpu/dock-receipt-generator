@@ -38,14 +38,12 @@ function stop(stopNumber, f) {
   return out;
 }
 
-// Default carrier pay: our towing cost when the order has one. The towing charge is
-// what the customer pays, so it is only a fallback and gets a warning.
+// Starting carrier pay: $25 under our towing cost. No cost on the order means no
+// starting price (the towing charge is what the customer pays, never a carrier price).
+const START_UNDER_COST = 25;
 function suggestPrice(order) {
-  const ch = order.charges || {};
-  const cost = parseFloat(ch.towingCost) || 0;
-  if (cost > 0) return { price: cost, from: "cost" };
-  const sell = parseFloat(ch.towingCharge) || 0;
-  return { price: sell, from: sell > 0 ? "charge" : "" };
+  const cost = parseFloat((order.charges || {}).towingCost) || 0;
+  return { cost, price: cost > START_UNDER_COST ? cost - START_UNDER_COST : 0, under: START_UNDER_COST };
 }
 
 /**
@@ -98,9 +96,6 @@ function buildListing(order, opts = {}) {
   };
 
   if (!(price > 0)) problems.push("Enter the carrier pay.");
-  else if (opts.price === undefined && suggested.from === "charge") {
-    warnings.push("Carrier pay is filled from the towing charge (what the customer pays). Check it before posting.");
-  }
 
   const now = opts.now || new Date();
   const expires = new Date(now.getTime() + 29 * 86400000);
@@ -142,7 +137,7 @@ function buildListing(order, opts = {}) {
     marketplaces: [{ marketplaceId: marketplace().id, searchable: true, digitalOffersEnabled: false }],
   };
 
-  return { listing, problems, warnings };
+  return { listing, problems, warnings, suggested };
 }
 
 async function getToken() {
