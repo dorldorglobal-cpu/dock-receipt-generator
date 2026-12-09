@@ -113,7 +113,8 @@ function buildListing(order, opts = {}) {
   ].filter(Boolean).join(" | ");
 
   const ref = String(order.refNumber || order._id);
-  const isPort = ["RORO", "Container"].includes(order.requestType);
+  // RORO cars go to the port; container cars go to a warehouse (unless the port fallback is used)
+  const isPort = order.requestType === "RORO" || useFallback;
 
   const loadId = clean(isPort ? `${ref}PORT` : ref, 50);
 
