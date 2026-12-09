@@ -115,9 +115,12 @@ function buildListing(order, opts = {}) {
   const ref = String(order.refNumber || order._id);
   const isPort = ["RORO", "Container"].includes(order.requestType);
 
+  const loadId = clean(isPort ? `${ref}PORT` : ref, 50);
+
   const listing = {
-    externalId: clean(isPort ? `${ref}PORT` : ref, 50), // shown as the Load ID on CD
-    shipperOrderId: clean(ref, 50),
+    // CD's screen shows shipperOrderId as the Load ID, so both carry the same value
+    externalId: loadId,
+    shipperOrderId: loadId,
     trailerType: "OPEN",
     availableDate: now.toISOString(),
     expirationDate: expires.toISOString(),
