@@ -3,13 +3,14 @@ const router = require("express").Router();
 const Order = require("../models/Order");
 const cd = require("../utils/centralDispatch");
 const { nearestPortFor } = require("../utils/nearestPort");
+const { pastTows } = require("../utils/towHistory");
 
-const build = (order, input) => cd.buildListing(order, {
-  price: input.price,
-  paymentTime: input.paymentTime,
-  fallbackDelivery: ["RORO", "Container"].includes(order.requestType)
-    ? nearestPortFor(order.pickupState) : null,
-});
+const build = async (order, input) => {
+  const fallbackDelivery = ["RORO", "Container"].includes(order.requestType)
+    ? nearestPortFor(order.pickupState) : null;
+  const history = await pastTows(order, order.deliveryCity || fallbackDelivery?.city);
+  return cd.buildListing(order, { price: input.price, paymentTime: input.paymentTime, fallbackDelivery, history });
+};
 
 // GET /api/orders/:id/cd-listing?price=&paymentTime=  — what would be posted (sends nothing)
 router.get("/:id/cd-listing", async (req, res) => {
@@ -18,7 +19,7 @@ router.get("/:id/cd-listing", async (req, res) => {
     if (!order) return res.status(404).json({ error: "Order not found" });
     const m = cd.marketplace();
     res.json({
-      ...build(order, req.query),
+      ...await build(order, req.query),
       configured: cd.isConfigured(),
       isPublic: m.isPublic,
       marketplaceId: m.id,
@@ -36,7 +37,7 @@ router.post("/:id/cd-listing", async (req, res) => {
     const order = await Order.findById(req.params.id).lean();
     if (!order) return res.status(404).json({ error: "Order not found" });
 
-    const { listing, problems, suggested } = build(order, req.body || {});
+    const { listing, problems, suggested } = await build(order, req.body || {});
     if (problems.length) return res.status(400).json({ error: problems.join(" ") });
 
     // Claim the order first so a double click can't post two listings. A listing

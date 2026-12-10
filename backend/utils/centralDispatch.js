@@ -38,12 +38,18 @@ function stop(stopNumber, f) {
   return out;
 }
 
-// Starting carrier pay: $25 under our towing cost. No cost on the order means no
-// starting price (the towing charge is what the customer pays, never a carrier price).
+// Starting carrier pay: lower-to-mid (a quarter of the way up, to $5) of what we've
+// paid on the same run; with no past loads, $25 under our towing cost. The towing
+// charge is what the customer pays, never a carrier price.
 const START_UNDER_COST = 25;
-function suggestPrice(order) {
+function suggestPrice(order, history) {
   const cost = parseFloat((order.charges || {}).towingCost) || 0;
-  return { cost, price: cost > START_UNDER_COST ? cost - START_UNDER_COST : 0, under: START_UNDER_COST };
+  const base = { cost, under: START_UNDER_COST, history: history || null };
+  if (history?.count) {
+    const price = Math.round((history.low + (history.high - history.low) / 4) / 5) * 5;
+    return { ...base, price, from: "history" };
+  }
+  return { ...base, price: cost > START_UNDER_COST ? cost - START_UNDER_COST : 0, from: "cost" };
 }
 
 /**
@@ -53,7 +59,7 @@ function suggestPrice(order) {
 function buildListing(order, opts = {}) {
   const problems = [];
   const warnings = [];
-  const suggested = suggestPrice(order);
+  const suggested = suggestPrice(order, opts.history);
   const price = opts.price !== undefined && opts.price !== "" ? Number(opts.price) : suggested.price;
   const paymentTime = PAYMENT_TIMES.includes(opts.paymentTime) ? opts.paymentTime : "TWO_BUSINESS_DAYS";
 

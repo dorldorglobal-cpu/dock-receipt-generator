@@ -84,10 +84,21 @@ export default function CdListingButton({ api, orderId, onMessage }) {
               <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} style={field} />
             </label>
             <div style={{ color: "#fbbf24", marginTop: 4 }}>
-              {data.suggested.price > 0
-                ? `Your cost $${data.suggested.cost} − $${data.suggested.under} = $${data.suggested.price}. Confirm or change it before posting.`
-                : "No towing cost to start from. Type the carrier pay."}
+              {data.suggested.from === "history"
+                ? `Starting at $${data.suggested.price}, lower-to-mid of what we've paid. Confirm or change it before posting.`
+                : data.suggested.price > 0
+                  ? `No past loads on this run. Your cost $${data.suggested.cost} − $${data.suggested.under} = $${data.suggested.price}. Confirm or change it.`
+                  : "No past loads or towing cost to start from. Type the carrier pay."}
             </div>
+            {data.suggested.history?.count > 0 && (
+              <div style={{ ...text, marginTop: 8, fontSize: 13 }}>
+                <b>We've paid ${data.suggested.history.low} – ${data.suggested.history.high}</b> on this run
+                ({data.suggested.history.count} load{data.suggested.history.count > 1 ? "s" : ""}, past year)
+                {data.suggested.history.loads.map((h) => (
+                  <div key={h.ref}>#{h.ref} · ${h.amount} · {new Date(h.date).toLocaleDateString("en-US")} {h.carrier}</div>
+                ))}
+              </div>
+            )}
             <label style={{ display: "block", marginTop: 10 }}>Pay by ACH after delivery
               <select value={paymentTime} onChange={(e) => setPaymentTime(e.target.value)} style={field}>
                 {TERMS.map(([val, text]) => <option key={val} value={val}>{text}</option>)}
