@@ -327,6 +327,11 @@ if (process.env.RENDER && process.env.PICKUP_BOT !== "off" &&
   require("./services/pickupBot").startPickupBot();
 }
 
+// ── Title rejection bot: "SHIPPER NOT LAST USPPI" → reply with the exporter's POA (live server only) ──
+if (process.env.RENDER && process.env.TITLE_REJECTION_BOT !== "off" && process.env.GMAIL_READ_REFRESH_TOKEN) {
+  require("./services/titleRejectionBot").startTitleRejectionBot();
+}
+
 // ── Start AES ITN poller (pulls ITNs back via the WebLink Inquiry API) ─────────
 if (process.env.AES_ITN_POLLER === "on") {
   const { startAesItnPoller } = require("./services/aesItnPoller");

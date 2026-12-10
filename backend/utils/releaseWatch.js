@@ -407,4 +407,4 @@ async function resendRelease(vin) {
   return { orderRef: order.refNumber, to: to.join(", "), subject: hdr(full.payload.headers, "subject"), completed };
 }
 
-module.exports = { releaseOnPayment, isGhanaOffice, invoicePaid, scanReleases, requestSallaumReleases, markRequestedByBookings, completeIfReady, last6, forwardMessage, readClient, resendRelease, archiveSentReleases };
+module.exports = { releaseOnPayment, isGhanaOffice, invoicePaid, scanReleases, requestSallaumReleases, markRequestedByBookings, completeIfReady, last6, forwardMessage, readClient, sendRaw, fromHeader, resendRelease, archiveSentReleases };
