@@ -32,13 +32,14 @@ async function pastTows(order, deliveryCity) {
   const sameYard = candidates.filter((o) =>
     flat(o.pickupCity) === city && normState(o.pickupState) === state && isInop(o) === isInop(order));
 
+  const strip = ({ latest, ...h }) => h;
   const exact = await paidOn(sameYard.filter((o) => flat(o.deliveryCity) === to));
-  if (exact.count) return exact;
+  if (exact.count) return strip(exact);
 
   const area = portArea({ ...order, deliveryCity });
   if (!area) return none();
   const near = await paidOn(sameYard.filter((o) => portArea(o) === area));
-  return near.count ? { ...near, near: area } : none();
+  return near.count ? { ...strip(near), near: area } : none();
 }
 
 async function paidOn(same) {
@@ -58,7 +59,7 @@ async function paidOn(same) {
   for (const b of bills) {
     const o = byId.get(String(b.orderId)) || byRef.get(b.orderRef);
     if (!o) continue;
-    const row = perCar.get(o.refNumber) || { ref: o.refNumber, to: o.deliveryCity, amount: 0, date: b.date, carrier: b.vendor };
+    const row = perCar.get(o.refNumber) || { ref: o.refNumber, to: o.deliveryCity, inop: isInop(o), order: o, amount: 0, date: b.date, carrier: b.vendor };
     row.amount += b.amount;
     if (b.date > row.date) Object.assign(row, { date: b.date, carrier: b.vendor });
     perCar.set(o.refNumber, row);
@@ -66,7 +67,47 @@ async function paidOn(same) {
   const loads = [...perCar.values()].sort((a, b) => b.date - a.date);
   if (!loads.length) return none();
   const amounts = loads.map((l) => l.amount);
-  return { count: loads.length, low: Math.min(...amounts), high: Math.max(...amounts), loads: loads.slice(0, 5), near: "" };
+  return {
+    count: loads.length, low: Math.min(...amounts), high: Math.max(...amounts), near: "",
+    loads: loads.slice(0, 5).map(({ order, ...row }) => row),
+    latest: loads[0],
+  };
 }
 
-module.exports = { pastTows };
+// Other ports we've delivered to from this yard (runners and non-runners), each with
+// the address used on the newest load, so the car can be listed there too.
+async function otherRuns(order, deliveryCity) {
+  const city = flat(order.pickupCity);
+  const state = normState(order.pickupState);
+  if (!city || !state) return [];
+  const mine = portArea({ ...order, deliveryCity });
+
+  const candidates = await Order.find({ _id: { $ne: order._id }, pickupCity: { $nin: ["", null] } })
+    .select("refNumber pickupCity pickupState deliveryName deliveryAddress deliveryCity deliveryState deliveryZip pol condition")
+    .lean();
+  const byArea = new Map();
+  for (const o of candidates) {
+    if (flat(o.pickupCity) !== city || normState(o.pickupState) !== state) continue;
+    if (!(o.deliveryCity && o.deliveryState && o.deliveryZip)) continue;
+    const area = portArea(o);
+    if (!area || area === mine) continue;
+    byArea.set(area, [...(byArea.get(area) || []), o]);
+  }
+
+  const runs = [];
+  for (const [area, orders] of byArea) {
+    const paid = await paidOn(orders);
+    if (!paid.count) continue;
+    const { order: o, ...last } = paid.latest;
+    runs.push({
+      area, count: paid.count, low: paid.low, high: paid.high, last,
+      delivery: {
+        deliveryName: o.deliveryName, deliveryAddress: o.deliveryAddress,
+        deliveryCity: o.deliveryCity, deliveryState: o.deliveryState, deliveryZip: o.deliveryZip,
+      },
+    });
+  }
+  return runs;
+}
+
+module.exports = { pastTows, otherRuns };

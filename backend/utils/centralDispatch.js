@@ -178,4 +178,17 @@ async function createListing(listing) {
   return String(resp.headers.get("location") || "").split("/").filter(Boolean).pop() || "";
 }
 
-module.exports = { buildListing, createListing, getToken, isConfigured, marketplace, suggestPrice, PAYMENT_TIMES };
+// Takes a listing off the board. Already gone counts as removed.
+async function deleteListing(listingId) {
+  const token = await getToken();
+  const resp = await fetch(`${API_BASE()}/listings/id/${encodeURIComponent(listingId)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}`, Accept: MEDIA_TYPE },
+  });
+  if (resp.status !== 204 && resp.status !== 404) {
+    const text = (await resp.text().catch(() => "")).slice(0, 600);
+    throw new Error(`Central Dispatch didn't remove the listing (${resp.status}) ${text}`);
+  }
+}
+
+module.exports = { deleteListing, buildListing, createListing, getToken, isConfigured, marketplace, suggestPrice, PAYMENT_TIMES };

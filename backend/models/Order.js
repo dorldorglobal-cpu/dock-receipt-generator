@@ -139,8 +139,26 @@ const orderSchema = new mongoose.Schema(
     isSubLot:       { type: Boolean, default: false },
     subLotMainYard: { type: String, default: "" },
 
-    // Listing posted through the Central Dispatch Listings API (routes/cdListing.js)
+    // Listings posted through the Central Dispatch Listings API (routes/cdListing.js).
+    // A car can be listed to more than one port; removedAt marks the ones pulled.
+    cdListings: [{
+      listingId:     String,
+      marketplaceId: Number,
+      area:          String, // "" = the order's own delivery, else the other port
+      city:          String, // delivery city on the listing
+      price:         Number,
+      towingCost:    Number, // our cost when posted
+      suggestedPrice: Number, // starting price offered in the window
+      marketLow:     Number, // Check Price range typed in at posting
+      marketHigh:    Number,
+      postedAt:      Date,
+      removedAt:     { type: Date, default: null },
+    }],
+    cdPostingAt: { type: Date, default: null }, // lock against double posting
+
+    // The first version's single listing — still read for orders posted with it
     cdListing: {
+      removedAt:     { type: Date, default: null },
       listingId:     { type: String, default: "" },
       marketplaceId: { type: Number },
       price:         { type: Number },

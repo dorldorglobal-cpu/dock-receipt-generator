@@ -19,6 +19,9 @@ export default function CdListingButton({ api, orderId, onMessage }) {
   const [low, setLow] = useState("");
   const [high, setHigh] = useState("");
 
+  const [postMain, setPostMain] = useState(true);
+  const [extras, setExtras] = useState({}); // other port → { on, price }
+
   // Lower-to-mid of the Check Price range: a quarter of the way up, to the nearest $5
   const useRange = (lo, hi) => {
     setLow(lo); setHigh(hi);
@@ -27,12 +30,13 @@ export default function CdListingButton({ api, orderId, onMessage }) {
   };
 
   const open = async () => {
-    setError(""); setLow(""); setHigh("");
+    setError(""); setLow(""); setHigh(""); setExtras({});
     try {
       const res = await fetch(`${api}/api/orders/${orderId}/cd-listing`);
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Failed");
       setData(d);
+      setPostMain(!d.live.some((x) => !x.area));
       setPrice(d.listing.price.total > 0 ? String(d.listing.price.total) : "");
       setPaymentTime(d.listing.price.balance.paymentTime);
     } catch (e) { onMessage("❌ Central Dispatch: " + e.message); }
@@ -43,23 +47,43 @@ export default function CdListingButton({ api, orderId, onMessage }) {
     try {
       const res = await fetch(`${api}/api/orders/${orderId}/cd-listing`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ price, paymentTime, marketLow: low, marketHigh: high }),
+        body: JSON.stringify({
+          postMain, price, paymentTime, marketLow: low, marketHigh: high,
+          extras: picked.map((r) => ({ area: r.area, price: extras[r.area].price })),
+        }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Failed");
       setData(null);
-      onMessage(`✅ Posted to Central Dispatch (listing ${d.listingId})`);
+      onMessage(`✅ Posted to Central Dispatch: ${d.posted.map((p) => `${p.city} $${p.price} (${p.listingId})`).join(", ")}`);
     } catch (e) { setError(e.message); }
     setBusy(false);
   };
+
+  const remove = async (listing) => {
+    if (!window.confirm(`Remove the ${listing.city || ""} listing ${listing.listingId} from Central Dispatch?`)) return;
+    setBusy(true); setError("");
+    try {
+      const res = await fetch(`${api}/api/orders/${orderId}/cd-listing/${listing.listingId}`, { method: "DELETE" });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Failed");
+      await open();
+    } catch (e) { setError(e.message); }
+    setBusy(false);
+  };
+
+  const setExtra = (area, change) => setExtras((x) => ({ ...x, [area]: { price: "", ...x[area], ...change } }));
 
   const l = data?.listing;
   const place = (s) => [s.locationName, s.address, s.city, s.state, s.postalCode].filter(Boolean).join(", ");
   const v = l?.vehicles[0];
   // The price problem is judged from what is typed, the rest from the order
   const problems = (data?.problems || []).filter((p) => p !== "Enter the carrier pay.");
-  const alreadyPosted = data?.posted && data.posted.marketplaceId === data.marketplaceId;
-  const canPost = data?.configured && !problems.length && Number(price) > 0 && !alreadyPosted && !busy;
+  const isUp = (area) => (data?.live || []).some((x) => (x.area || "") === area);
+  const picked = (data?.others || []).filter((r) => extras[r.area]?.on && !isUp(r.area));
+  const mainReady = !postMain || (!problems.length && Number(price) > 0 && !isUp(""));
+  const canPost = data?.configured && !busy && (postMain || picked.length > 0) && mainReady &&
+    picked.every((r) => Number(extras[r.area].price) > 0);
 
   return (
     <>
@@ -74,6 +98,10 @@ export default function CdListingButton({ api, orderId, onMessage }) {
             <p style={text}><b>Vehicle:</b> {[v.year, v.make, v.model, v.color].filter(Boolean).join(" ")} {v.vin} {v.isInoperable ? "(inoperable)" : ""}</p>
             <p style={text}><b>Pickup:</b> {place(l.stops[0])}</p>
             <p style={text}><b>Delivery:</b> {place(l.stops[1])}</p>
+            <label style={{ display: "block", ...text, fontWeight: 600, marginBottom: 8 }}>
+              <input type="checkbox" checked={postMain && !isUp("")} disabled={isUp("")} onChange={(e) => setPostMain(e.target.checked)} />{" "}
+              Post to {l.stops[1].city} (this order's delivery)
+            </label>
             {l.transportationReleaseNotes && <p style={text}><b>Carrier-only notes:</b> {l.transportationReleaseNotes}</p>}
             <div style={{ ...text, marginBottom: 4 }}>Check Price on Central Dispatch (optional):</div>
             <div style={{ display: "flex", gap: 10, marginBottom: 10 }}>
@@ -102,6 +130,28 @@ export default function CdListingButton({ api, orderId, onMessage }) {
                 ))}
               </div>
             )}
+            {data.others.map((r) => (
+              <div key={r.area} style={{ border: "1px solid #475569", borderRadius: 8, padding: 10, marginTop: 10 }}>
+                <div style={{ ...text, fontSize: 13 }}>
+                  We've had {r.count > 1 ? `${r.count} orders` : "an order"} from this yard to <b>{r.delivery.deliveryCity}</b> instead:
+                  paid {r.low === r.high ? `$${r.low}` : `$${r.low} – $${r.high}`}, last #{r.last.ref} ${r.last.amount} on{" "}
+                  {new Date(r.last.date).toLocaleDateString("en-US")} {r.last.carrier}{r.last.inop ? " (non-runner)" : ""}.
+                </div>
+                <label style={{ display: "block", ...text, fontWeight: 600, margin: "6px 0" }}>
+                  <input type="checkbox" checked={!!extras[r.area]?.on && !isUp(r.area)} disabled={isUp(r.area)} onChange={(e) => setExtra(r.area, { on: e.target.checked })} />{" "}
+                  Post to {r.delivery.deliveryCity} too
+                </label>
+                {extras[r.area]?.on && !isUp(r.area) && (
+                  <input type="number" placeholder={`Carrier pay to ${r.delivery.deliveryCity} $`} value={extras[r.area].price} onChange={(e) => setExtra(r.area, { price: e.target.value })} style={field} />
+                )}
+              </div>
+            ))}
+            {picked.length > 0 && (postMain || picked.length > 1 || data.live.length > 0) && (
+              <p style={{ color: "#fbbf24" }}>⚠ The same car will be listed twice. When a carrier accepts one, remove the other here.</p>
+            )}
+            {picked.length > 0 && (
+              <p style={{ color: "#fbbf24" }}>⚠ If the other port wins, change the order's delivery and redo the dock receipt.</p>
+            )}
             <label style={{ display: "block", marginTop: 10 }}>Pay by ACH after delivery
               <select value={paymentTime} onChange={(e) => setPaymentTime(e.target.value)} style={field}>
                 {TERMS.map(([val, text]) => <option key={val} value={val}>{text}</option>)}
@@ -109,7 +159,12 @@ export default function CdListingButton({ api, orderId, onMessage }) {
             </label>
             {data.warnings.map((w) => <p key={w} style={{ color: "#fbbf24" }}>⚠ {w}</p>)}
             {problems.map((p) => <p key={p} style={{ color: "#f87171" }}>✖ {p}</p>)}
-            {alreadyPosted && <p style={{ color: "#34d399" }}>Already posted: listing {data.posted.listingId} at ${data.posted.price}.</p>}
+            {data.live.map((x) => (
+              <div key={x.listingId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginTop: 8, color: "#34d399" }}>
+                <span>Posted: {x.city || l.stops[1].city} at ${x.price} (listing {x.listingId})</span>
+                <button onClick={() => remove(x)} disabled={busy} style={{ ...btn, padding: "6px 10px", background: "#b91c1c" }}>Remove</button>
+              </div>
+            ))}
             {error && <p style={{ color: "#f87171", wordBreak: "break-word" }}>{error}</p>}
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
               <button onClick={() => setData(null)} style={{ ...btn, background: "#475569" }}>Close</button>
