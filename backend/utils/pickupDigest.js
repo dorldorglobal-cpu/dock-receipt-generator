@@ -7,7 +7,8 @@ const { getGmailAccessToken } = require("./gmail");
 
 const car = (o) => [o.year, o.make, o.model].filter(Boolean).join(" ");
 const posted = (o) => (o.cdListings || []).some((l) => !l.removedAt) || (o.cdListing?.listingId && !o.cdListing.removedAt);
-const line = (o) => `  #${o.refNumber}  ${car(o)} (…${String(o.vin || "").slice(-6)})  ${o.customerName || ""}  ${o.pickupName || ""}`.trimEnd();
+const checks = (o) => (o.holds || []).filter((h) => !h.resolvedAt && /^Check /.test(h.note || "")).map((h) => `\n        ${h.note}`).join("");
+const line = (o) => `  #${o.refNumber}  ${car(o)} (…${String(o.vin || "").slice(-6)})  ${o.customerName || ""}  ${o.pickupName || ""}`.trimEnd() + checks(o);
 
 // What there is to tell; null when nothing is new
 async function buildDigest(since) {
@@ -26,7 +27,7 @@ async function buildDigest(since) {
       marks.push({ id: r._id });
       continue;
     }
-    const o = await Order.findById(r.orderId).select("refNumber year make model vin customerName pickupName pin cdListings cdListing status").lean();
+    const o = await Order.findById(r.orderId).select("refNumber year make model vin customerName pickupName pin cdListings cdListing status holds").lean();
     if (!o || o.status === "Canceled" || posted(o)) {
       marks.push({ id: r._id });
     } else if (o.pin) {

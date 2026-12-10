@@ -12,6 +12,7 @@ const { parseBuyerReceipt } = require("../utils/parseOrderDocs");
 const { decodeVin } = require("../utils/vinDecode");
 const { podToShippingLine } = require("../utils/warehouses");
 const Pricing = require("../models/Pricing");
+const AddressBook = require("../models/AddressBook");
 const { findTowRate } = require("../utils/towRate");
 const { createEmailOrder, attachEmailPdf } = require("../utils/createEmailOrder");
 const { readFormPdf } = require("../utils/orderRequestForm");
@@ -25,6 +26,8 @@ const { sendDigest } = require("../utils/pickupDigest");
 const SENDER = process.env.PICKUP_BOT_FROM || "info@dorldorgh.com";
 // Our own inbox: pickups that came by WhatsApp are emailed here from it
 const SELF = (process.env.GMAIL_USER || "dorldorglobal@gmail.com").toLowerCase();
+// Copart emails us when a member assigns us a lot
+const COPART = "member_pickup@copart.com";
 // Only emails after the bot was switched on; older ones were entered by hand
 const START = Date.parse("2026-12-10T01:45:00Z");
 
@@ -178,7 +181,22 @@ async function readRequest(email) {
   return { data, why, formPdf, check };
 }
 
-// The same idea for an emailed-to-ourselves pickup: only the auction invoice and a short note
+// A buyer account saved against another customer in the address book ("SMART MOTORS" is
+// billed as its owner). Same matching as GET /api/address-book/lookup-buyer.
+async function buyerAccountCustomer(buyerName) {
+  const needle = String(buyerName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (needle.length < 6) return "";
+  const customers = await AddressBook.find({ type: "customer", buyerAccounts: { $exists: true, $not: { $size: 0 } } })
+    .select("companyName buyerAccounts").lean();
+  const hit = customers.find((c) => (c.buyerAccounts || []).some((account) => {
+    const hay = String(account).toLowerCase().replace(/[^a-z0-9]/g, "");
+    return hay.length >= 6 && (hay.includes(needle) || needle.includes(hay));
+  }));
+  return hit?.companyName || "";
+}
+
+// Pickups that are only an auction invoice plus a short note: emailed to ourselves, or sent
+// by Copart when a member assigns us a lot (note.usual: nothing is stated, so follow the customer)
 async function readSelfRequest(email, note) {
   const receipts = new Map(); // VIN → parsed invoice
   for (const p of email.pdfs) {
@@ -194,15 +212,23 @@ async function readSelfRequest(email, note) {
     { $group: { _id: "$customerName", last: { $max: "$_id" } } },
     { $sort: { last: -1 } },
   ]);
-  const customerName = matchCustomer(note.customer, r.customerName, recent.map((c) => c._id));
+  const names = recent.map((c) => c._id);
+  const account = await buyerAccountCustomer(r.customerName);
+  const customerName = matchCustomer(note.customer, "", names)
+    || (account && (matchCustomer(account, "", names) || account))
+    || matchCustomer("", r.customerName, names);
   // What the note leaves out follows the customer's recent orders; RORO or Container is
   // only assumed when they have all been the same
   const past = customerName ? await Order.find({ customerName }).sort({ _id: -1 }).limit(8).select("requestType pod shippingLine").lean() : [];
   const last = past[0];
   const types = new Set(past.map((o) => o.requestType).filter(Boolean));
-  const requestType = note.requestType || (types.size === 1 ? [...types][0] : "");
+  // Copart says nothing about it, so there most of their recent cars decide (and it's flagged)
+  const most = [...types].find((t) => past.filter((o) => o.requestType === t).length > past.length / 2);
+  const requestType = note.requestType || (types.size === 1 ? [...types][0] : (note.usual && most) || "");
   const pod = note.pod || (last?.pod || "").toUpperCase();
-  const shippingLine = note.shippingLine || (requestType === "RORO" && last?.pod?.toUpperCase() === pod ? last.shippingLine : "") || podToShippingLine(pod) || "";
+  const lastRoro = past.find((o) => o.requestType === "RORO" && (o.pod || "").toUpperCase() === pod && o.shippingLine);
+  const shippingLine = note.shippingLine || (requestType === "RORO" ? lastRoro?.shippingLine : "") || podToShippingLine(pod) || "";
+  const typeCheck = !note.requestType && types.size > 1 && requestType ? `Check RORO or Container: ${customerName} ships both ways, ${requestType} was assumed` : "";
 
   const buyer = await readBuyerPdf(pdf.data);
   const decoded = await decodeVin(vin);
@@ -248,7 +274,7 @@ async function readSelfRequest(email, note) {
     if (terminal) Object.assign(data, terminal, { shippingLine: shippingLine || terminal.shippingLine });
     else why.push("loading port for this yard not in the towing list");
   }
-  return { data, why, check };
+  return { data, why, check, typeCheck };
 }
 
 const ignored = new Set(); // not requests: don't download them again every 5 minutes
@@ -258,7 +284,9 @@ async function handle(gmail, id) {
   const head = await readText(gmail, id);
   const from = head.from.toLowerCase();
   const fromOffice = from.includes(SENDER) && isRequest(head.subject) && !!subjectVin(head.subject);
-  const note = from.includes(SELF) ? readNote(head.subject, head.body) : null;
+  const fromCopart = from.includes(COPART) && /assigned to you for pickup/i.test(head.subject);
+  const note = fromCopart ? { customer: "", pod: "", shippingLine: "", requestType: "", pin: readPin(head.body), usual: true }
+    : from.includes(SELF) ? readNote(head.subject, head.body) : null;
   if (head.received < START || !(fromOffice || note)) {
     ignored.add(id);
     return;
@@ -275,12 +303,16 @@ async function handle(gmail, id) {
   if (existing) {
     // A second note about the same car is usually the PIN
     if (own?.data.pin && !existing.pin) await Order.updateOne({ _id: existing._id }, { $set: { pin: own.data.pin } });
+    // Forwarding Copart's email with "TO NJ WAREHOUSE" says it's a container after all
+    if (note?.requestType === "Container" && existing.requestType !== "Container" && ["New Order", "Awaiting Pickup"].includes(existing.status)) {
+      await Order.updateOne({ _id: existing._id }, { $push: { holds: { holdType: "Custom", note: `Check RORO or Container: the email "${email.subject.trim()}" says container${note.warehouse ? ` (${note.warehouse} warehouse)` : ""}`, createdAt: new Date() } } });
+    }
     await EmailOrder.create({ gmailMessageId: id, status: "approved", vin, orderId: existing._id, orderRef: existing.refNumber });
     return;
   }
   if (await EmailOrder.exists({ vin, status: "pending" })) return;
 
-  const { data, why, formPdf, check } = own || await readRequest(email);
+  const { data, why, formPdf, check, typeCheck } = own || await readRequest(email);
   const eo = await EmailOrder.create({ ...data, status: "pending", reviewReason: why.join(", ") });
   if (why.length) {
     console.log(`[Pickup Bot] ${vin} needs review: ${why.join(", ")}`);
@@ -290,9 +322,13 @@ async function handle(gmail, id) {
   if (await Order.exists({ vin })) return;
   const order = await createEmailOrder(eo);
   await EmailOrder.updateOne({ _id: eo._id }, { $set: { auto: true } });
-  // A hold only when the consignee rule couldn't be applied cleanly
+  // Holds only where something had to be assumed
+  const holds = [
+    check && data.requestType !== "Container" && `Check consignee "${data.consigneeName}" — ${check}`,
+    typeCheck,
+  ].filter(Boolean).map((note) => ({ holdType: "Custom", note, createdAt: new Date() }));
   const push = {
-    ...(check && data.requestType !== "Container" ? { holds: { holdType: "Custom", note: `Check consignee "${data.consigneeName}" — ${check}`, createdAt: new Date() } } : {}),
+    ...(holds.length ? { holds: { $each: holds } } : {}),
     timeline: { action: "Pickup Bot", details: `Created automatically from the email "${email.subject.trim()}".`, createdAt: new Date() },
   };
   if (formPdf && order.driveFolderId) {
@@ -312,9 +348,12 @@ const replies = new Map(); // message id → { vin, pin, received }, so each is 
 async function readText(gmail, id) {
   const { data } = await gmail.users.messages.get({ userId: "me", id, format: "full" });
   const header = (n) => ((data.payload.headers || []).find((h) => h.name.toLowerCase() === n) || {}).value || "";
-  const find = (part) => (part.mimeType === "text/plain" && part.body?.data ? decode(part.body.data).toString("utf8")
-    : (part.parts || []).reduce((found, p) => found || find(p), ""));
-  return { subject: header("subject"), from: header("from"), received: Number(data.internalDate), body: find(data.payload) };
+  const find = (part, type) => (part.mimeType === type && part.body?.data ? decode(part.body.data).toString("utf8")
+    : (part.parts || []).reduce((found, p) => found || find(p, type), ""));
+  // Copart's emails are HTML only
+  const body = find(data.payload, "text/plain") || find(data.payload, "text/html")
+    .replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+  return { subject: header("subject"), from: header("from"), received: Number(data.internalDate), body };
 }
 
 async function readReply(gmail, id) {
@@ -378,7 +417,7 @@ async function runPickupBot() {
     const gmail = gmailClient();
     const since = `has:attachment newer_than:3d after:${Math.floor(START / 1000)}`;
     const found = [];
-    for (const q of [`from:${SENDER} subject:(PICK UP FOR) ${since}`, `from:${SELF} to:${SELF} filename:pdf ${since}`]) {
+    for (const q of [`from:${SENDER} subject:(PICK UP FOR) ${since}`, `from:${SELF} to:${SELF} filename:pdf ${since}`, `from:${COPART} ${since}`]) {
       found.push(...((await gmail.users.messages.list({ userId: "me", q, maxResults: 100 })).data.messages || []));
     }
     const done = new Set(await EmailOrder.distinct("gmailMessageId"));
