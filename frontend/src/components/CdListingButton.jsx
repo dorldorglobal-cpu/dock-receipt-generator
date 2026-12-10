@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 
 const TERMS = [
   ["IMMEDIATELY", "Immediately"], ["TWO_BUSINESS_DAYS", "2 business days"], ["FIVE_BUSINESS_DAYS", "5 business days"],
@@ -21,6 +21,15 @@ export default function CdListingButton({ api, orderId, onMessage }) {
 
   const [postMain, setPostMain] = useState(true);
   const [extras, setExtras] = useState({}); // other port → { on, price }
+  const [live, setLive] = useState([]); // posts that are up, shown on the order page
+
+  const loadLive = useCallback(async () => {
+    try {
+      const res = await fetch(`${api}/api/orders/${orderId}/cd-listing/live`);
+      if (res.ok) setLive((await res.json()).live);
+    } catch { /* the button still works without this */ }
+  }, [api, orderId]);
+  useEffect(() => { setLive([]); loadLive(); }, [loadLive]);
 
   // Lower-to-mid of the Check Price range: a quarter of the way up, to the nearest $5
   const useRange = (lo, hi) => {
@@ -57,18 +66,21 @@ export default function CdListingButton({ api, orderId, onMessage }) {
       setData(null);
       onMessage(`✅ Posted to Central Dispatch: ${d.posted.map((p) => `${p.city} $${p.price} (${p.listingId})`).join(", ")}`);
     } catch (e) { setError(e.message); }
+    await loadLive();
     setBusy(false);
   };
 
   const remove = async (listing) => {
-    if (!window.confirm(`Remove the ${listing.city || ""} listing ${listing.listingId} from Central Dispatch?`)) return;
+    if (!window.confirm(`Delete the ${listing.city || ""} post (listing ${listing.listingId}) from Central Dispatch?`)) return;
     setBusy(true); setError("");
     try {
       const res = await fetch(`${api}/api/orders/${orderId}/cd-listing/${listing.listingId}`, { method: "DELETE" });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Failed");
-      await open();
-    } catch (e) { setError(e.message); }
+      onMessage(`✅ Deleted Central Dispatch listing ${listing.listingId}`);
+      await loadLive();
+      if (data) await open();
+    } catch (e) { setError(e.message); onMessage("❌ Central Dispatch: " + e.message); }
     setBusy(false);
   };
 
@@ -88,6 +100,11 @@ export default function CdListingButton({ api, orderId, onMessage }) {
   return (
     <>
       <button onClick={open} style={{ ...btn, background: "#b45309" }}>🚚 CD Listing</button>
+      {live.map((x) => (
+        <button key={x.listingId} onClick={() => remove(x)} disabled={busy} title={`Central Dispatch listing ${x.listingId}`} style={{ ...btn, background: "#b91c1c" }}>
+          🗑 Delete CD post{x.city ? ` · ${x.city}` : ""} ${x.price}
+        </button>
+      ))}
       {data && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
           <div style={{ background: "#1e293b", color: "white", borderRadius: 14, padding: 20, width: "100%", maxWidth: 480, maxHeight: "90vh", overflowY: "auto", fontSize: 14 }}>
@@ -147,7 +164,7 @@ export default function CdListingButton({ api, orderId, onMessage }) {
               </div>
             ))}
             {picked.length > 0 && (postMain || picked.length > 1 || data.live.length > 0) && (
-              <p style={{ color: "#fbbf24" }}>⚠ The same car will be listed twice. When a carrier accepts one, remove the other here.</p>
+              <p style={{ color: "#fbbf24" }}>⚠ The same car will be listed twice. When a carrier accepts one, delete the other.</p>
             )}
             {picked.length > 0 && (
               <p style={{ color: "#fbbf24" }}>⚠ If the other port wins, change the order's delivery and redo the dock receipt.</p>
@@ -162,7 +179,7 @@ export default function CdListingButton({ api, orderId, onMessage }) {
             {data.live.map((x) => (
               <div key={x.listingId} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginTop: 8, color: "#34d399" }}>
                 <span>Posted: {x.city || l.stops[1].city} at ${x.price} (listing {x.listingId})</span>
-                <button onClick={() => remove(x)} disabled={busy} style={{ ...btn, padding: "6px 10px", background: "#b91c1c" }}>Remove</button>
+                <button onClick={() => remove(x)} disabled={busy} style={{ ...btn, padding: "6px 10px", background: "#b91c1c" }}>Delete</button>
               </div>
             ))}
             {error && <p style={{ color: "#f87171", wordBreak: "break-word" }}>{error}</p>}

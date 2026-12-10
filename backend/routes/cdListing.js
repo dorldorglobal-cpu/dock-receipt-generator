@@ -41,6 +41,15 @@ router.get("/:id/cd-listing", async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// GET /api/orders/:id/cd-listing/live  — just the posts that are up, for the order page
+router.get("/:id/cd-listing/live", async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id).select("cdListing cdListings").lean();
+    if (!order) return res.status(404).json({ error: "Order not found" });
+    res.json({ live: liveListings(order) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // POST /api/orders/:id/cd-listing
 //   { postMain, price, extras: [{ area, price }], paymentTime, marketLow, marketHigh }
 router.post("/:id/cd-listing", async (req, res) => {
