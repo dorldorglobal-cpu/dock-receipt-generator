@@ -146,6 +146,8 @@ const orderSchema = new mongoose.Schema(
       price:         { type: Number },
       towingCost:    { type: Number }, // our cost when posted
       suggestedPrice: { type: Number }, // starting price offered in the window
+      marketLow:     { type: Number }, // Check Price range typed in at posting
+      marketHigh:    { type: Number },
       postedAt:      { type: Date, default: null },
       postingAt:     { type: Date, default: null }, // lock against double posting
     },

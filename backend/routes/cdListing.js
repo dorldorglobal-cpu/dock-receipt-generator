@@ -67,6 +67,7 @@ router.post("/:id/cd-listing", async (req, res) => {
       $set: { cdListing: {
         listingId, marketplaceId, price: listing.price.total,
         towingCost: suggested.cost, suggestedPrice: suggested.price, // price history, to learn what to post at
+        marketLow: Number(req.body?.marketLow) || 0, marketHigh: Number(req.body?.marketHigh) || 0,
         postedAt: new Date(), postingAt: null,
       } },
       $push: { timeline: { action: "Central Dispatch", details: `Posted listing ${listingId} at $${listing.price.total} (${where}).`, createdAt: new Date() } },

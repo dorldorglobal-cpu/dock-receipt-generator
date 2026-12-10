@@ -16,9 +16,18 @@ export default function CdListingButton({ api, orderId, onMessage }) {
   const [paymentTime, setPaymentTime] = useState("TWO_BUSINESS_DAYS");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [low, setLow] = useState("");
+  const [high, setHigh] = useState("");
+
+  // Lower-to-mid of the Check Price range: a quarter of the way up, to the nearest $5
+  const useRange = (lo, hi) => {
+    setLow(lo); setHigh(hi);
+    const a = Number(lo), b = Number(hi);
+    if (a > 0 && b >= a) setPrice(String(Math.round((a + (b - a) / 4) / 5) * 5));
+  };
 
   const open = async () => {
-    setError("");
+    setError(""); setLow(""); setHigh("");
     try {
       const res = await fetch(`${api}/api/orders/${orderId}/cd-listing`);
       const d = await res.json();
@@ -34,7 +43,7 @@ export default function CdListingButton({ api, orderId, onMessage }) {
     try {
       const res = await fetch(`${api}/api/orders/${orderId}/cd-listing`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ price, paymentTime }),
+        body: JSON.stringify({ price, paymentTime, marketLow: low, marketHigh: high }),
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.error || "Failed");
@@ -66,6 +75,11 @@ export default function CdListingButton({ api, orderId, onMessage }) {
             <p style={text}><b>Pickup:</b> {place(l.stops[0])}</p>
             <p style={text}><b>Delivery:</b> {place(l.stops[1])}</p>
             {l.transportationReleaseNotes && <p style={text}><b>Carrier-only notes:</b> {l.transportationReleaseNotes}</p>}
+            <div style={{ ...text, marginBottom: 4 }}>Check Price on Central Dispatch (optional):</div>
+            <div style={{ display: "flex", gap: 10, marginBottom: 10 }}>
+              <input type="number" placeholder="Lowest $" value={low} onChange={(e) => useRange(e.target.value, high)} style={field} />
+              <input type="number" placeholder="Highest $" value={high} onChange={(e) => useRange(low, e.target.value)} style={field} />
+            </div>
             <label>Carrier pay ($)
               <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} style={field} />
             </label>
