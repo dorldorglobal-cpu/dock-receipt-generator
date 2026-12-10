@@ -20,6 +20,7 @@ const { uploadBufferToDrive } = require("../googleDrive");
 const { parseSubject } = require("./copartPoller");
 const { readPin } = require("../utils/readPin");
 const { readNote, matchCustomer } = require("../utils/selfPickup");
+const { sendDigest } = require("../utils/pickupDigest");
 
 const SENDER = process.env.PICKUP_BOT_FROM || "info@dorldorgh.com";
 // Our own inbox: pickups that came by WhatsApp are emailed here from it
@@ -390,6 +391,7 @@ async function runPickupBot() {
     }
     await collectPins(gmail);
     await attachMissingReceipts();
+    await sendDigest(new Date(START));
   } catch (e) {
     console.error("[Pickup Bot]", e.message);
   } finally {

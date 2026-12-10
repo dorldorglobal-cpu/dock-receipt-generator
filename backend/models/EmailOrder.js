@@ -54,6 +54,8 @@ const emailOrderSchema = new mongoose.Schema({
   // Pickup bot
   auto:         { type: Boolean, default: false }, // order created without review
   reviewReason: { type: String, default: "" },     // why it was left for review
+  notifiedAt:   { type: Date },                    // when the office was emailed about it
+  waitingPin:   { type: Boolean },                 // emailed without a PIN; email again when it comes
 
   // Set after approval
   orderId:    { type: mongoose.Schema.Types.ObjectId, ref: "Order" },
