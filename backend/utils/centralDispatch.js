@@ -38,15 +38,15 @@ function stop(stopNumber, f) {
   return out;
 }
 
-// Starting carrier pay: lower-to-mid (a quarter of the way up, to $5) of what we've
-// paid on the same run; with no past loads, $25 under our towing cost. The towing
-// charge is what the customer pays, never a carrier price.
+// Starting carrier pay: $25 under the lowest we've paid on the same run; with no past
+// loads, $25 under our towing cost. The towing charge is what the customer pays, never
+// a carrier price.
 const START_UNDER_COST = 25;
 function suggestPrice(order, history) {
   const cost = parseFloat((order.charges || {}).towingCost) || 0;
   const base = { cost, under: START_UNDER_COST, history: history || null };
   if (history?.count) {
-    const price = Math.round((history.low + (history.high - history.low) / 4) / 5) * 5;
+    const price = history.low > START_UNDER_COST ? history.low - START_UNDER_COST : history.low;
     return { ...base, price, from: "history" };
   }
   return { ...base, price: cost > START_UNDER_COST ? cost - START_UNDER_COST : 0, from: "cost" };

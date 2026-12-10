@@ -130,7 +130,7 @@ export default function CdListingButton({ api, orderId, onMessage }) {
             </label>
             <div style={{ color: "#fbbf24", marginTop: 4 }}>
               {data.suggested.from === "history"
-                ? `Starting at $${data.suggested.price}, lower-to-mid of what we've paid. Confirm or change it before posting.`
+                ? `Starting at $${data.suggested.price}: $${data.suggested.under} under the lowest we've paid ($${data.suggested.history.low}). Confirm or change it before posting.`
                 : data.suggested.price > 0
                   ? `No past loads on this run. Your cost $${data.suggested.cost} − $${data.suggested.under} = $${data.suggested.price}. Confirm or change it.`
                   : "No past loads or towing cost to start from. Type the carrier pay."}
