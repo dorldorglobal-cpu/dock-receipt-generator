@@ -322,7 +322,12 @@ async function handle(gmail, id) {
     await EmailOrder.create({ gmailMessageId: id, status: "approved", vin, orderId: existing._id, orderRef: existing.refNumber });
     return;
   }
-  if (await EmailOrder.exists({ vin, status: "pending" })) return;
+  // A car still waiting for review is left alone, unless we've since said something about it
+  // ourselves ("for NJ warehouse"): the newer email then takes its place
+  const waiting = await EmailOrder.findOne({ vin, status: "pending" }).select("_id");
+  const instructs = from.includes(SELF) && (note?.requestType || note?.pod || note?.pin);
+  if (waiting && !instructs) return;
+  if (waiting) await EmailOrder.updateOne({ _id: waiting._id }, { $set: { status: "rejected" } });
 
   const { data, why, formPdf, check } = own || await readRequest(email);
   const eo = await EmailOrder.create({ ...data, status: "pending", reviewReason: why.join(", ") });

@@ -1362,7 +1362,7 @@ async function parseBuyerReceipt(filePath) {
     const l = lines[i];
     // Check for fully-inline "108 NORTH MAIN STREET WINDSOR NJ 08561"
     const inlineMatch = l.match(
-      /^(\d{1,5}\s+[A-Z].+?)\s+([A-Z][A-Z ]{1,20}?)\s+([A-Z]{2})\s+(\d{5})\s*$/i
+      /^(\d{1,5}[A-Z]?\s+[A-Z].+?)\s+([A-Z][A-Z ]{1,20}?)\s+([A-Z]{2})\s+(\d{5})\s*$/i
     );
     if (inlineMatch && US_STATES.has(inlineMatch[3].toUpperCase())) {
       pickupAddress = cleanUpper(inlineMatch[1].trim());
@@ -1375,9 +1375,9 @@ async function parseBuyerReceipt(filePath) {
     // Right after a US member's own address (skipped below) the next street line is the
     // Physical Address of Lot even with no suffix ("1255 EAST CENTRAL" / "FRESNOCA93725"),
     // as long as its city/state/zip is on the very next line.
-    const lotAfterMember = memberAddrFallback && /^\d{1,5}\s+[A-Z]/i.test(l) && !/\(\d{3}\)/.test(l) &&
+    const lotAfterMember = memberAddrFallback && /^\d{1,5}[A-Z]?\s+[A-Z]/i.test(l) && !/\(\d{3}\)/.test(l) &&
       i + 1 < lines.length && !!tryParseCSZ(lines[i + 1]);
-    if (lotAfterMember || (/^\d{1,5}\s+[A-Z]/i.test(l) && !/\(\d{3}\)/.test(l) && US_STREET_SUFFIX_RX.test(l))) {
+    if (lotAfterMember || (/^\d{1,5}[A-Z]?\s+[A-Z]/i.test(l) && !/\(\d{3}\)/.test(l) && US_STREET_SUFFIX_RX.test(l))) {
       let tempAddress = cleanUpper(l);
       let tempCity = "", tempState = "", tempZip = "";
       // Append word-wrapped street suffix (e.g. "ROAD" on its own next line)
@@ -1428,7 +1428,7 @@ async function parseBuyerReceipt(filePath) {
     const stTypes = '(?:STREET|ST|ROAD|RD|DRIVE|DR|AVENUE|AVE|BOULEVARD|BLVD|LANE|LN|WAY|HIGHWAY|HWY|COURT|CT|CIRCLE|CIR|PLACE|PL|TERRACE|TER|TRAIL|PKWY|PARKWAY|PIKE|NE|NW|SE|SW)';
     // Spaced CSZ: "WINDSOR NJ 08561"
     const addrRx = new RegExp(
-      '\\b(\\d{1,5}\\s+[A-Z][A-Z0-9 ]+?\\s+' + stTypes + ')' +
+      '\\b(\\d{1,5}[A-Z]?\\s+[A-Z][A-Z0-9 ]+?\\s+' + stTypes + ')' +
       '[,\\s\\n\\r]+([A-Z][A-Z ]{1,25}?)[,\\s]+([A-Z]{2})\\s+(\\d{5})\\b', 'i'
     );
     const m = text.match(addrRx);
@@ -1441,7 +1441,7 @@ async function parseBuyerReceipt(filePath) {
     // Concatenated CSZ: "WINDSORNJ08561" on the line after the street
     if (!pickupCity) {
       const addrConcatRx = new RegExp(
-        '\\b(\\d{1,5}\\s+[A-Z][A-Z0-9 ]+?\\s+' + stTypes + ')[\\s\\n\\r]+' +
+        '\\b(\\d{1,5}[A-Z]?\\s+[A-Z][A-Z0-9 ]+?\\s+' + stTypes + ')[\\s\\n\\r]+' +
         '([A-Z]{2,28})(' + STATE_CODES_RX + ')(\\d{5})\\b', 'i'
       );
       const mc = text.match(addrConcatRx);
@@ -1463,7 +1463,7 @@ async function parseBuyerReceipt(filePath) {
       const cszParsed = tryParseCSZ(lines[j]);
       if (!cszParsed) continue;
       for (let k = j - 1; k >= Math.max(j - 12, 0); k--) {
-        if (/^\d{1,5}\s+[A-Z]/i.test(lines[k]) && !/\(\d{3}\)/.test(lines[k]) && US_STREET_SUFFIX_RX.test(lines[k])) {
+        if (/^\d{1,5}[A-Z]?\s+[A-Z]/i.test(lines[k]) && !/\(\d{3}\)/.test(lines[k]) && US_STREET_SUFFIX_RX.test(lines[k])) {
           pickupAddress = cleanUpper(lines[k]);
           pickupCity    = cszParsed.city;
           pickupState   = cszParsed.state;
@@ -1498,7 +1498,7 @@ async function parseBuyerReceipt(filePath) {
       // Handles both "LA 70739" (space) and "LA70739" (no space)
       const ST = '(?:ROAD|RD|STREET|ST|AVENUE|AVE|BOULEVARD|BLVD|DRIVE|DR|LANE|LN|WAY|HIGHWAY|HWY|COURT|CT|PLACE|PL|PKWY|PARKWAY)';
       const m = joined.match(new RegExp(
-        `(\\d{1,5}\\s+[A-Z][A-Z0-9 ]+?\\s+${ST})[,\\s]+([A-Z][A-Z .]{1,30}?)\\s*,?\\s*([A-Z]{2})\\s*(\\d{5})`, 'i'
+        `(\\d{1,5}[A-Z]?\\s+[A-Z][A-Z0-9 ]+?\\s+${ST})[,\\s]+([A-Z][A-Z .]{1,30}?)\\s*,?\\s*([A-Z]{2})\\s*(\\d{5})`, 'i'
       ));
       if (m && US_STATES.has(m[3].toUpperCase())) {
         pickupAddress = cleanUpper(m[1].trim());
