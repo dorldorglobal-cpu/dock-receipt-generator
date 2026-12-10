@@ -89,7 +89,7 @@ async function createEmailOrder(eo, edits = {}) {
   const reqType = data.requestType || "RORO";
   const pickupState = (data.pickupState || "").toUpperCase().trim();
   const pod = (data.pod || "").toUpperCase().trim();
-  const shippingLine = data.shippingLine || podToShippingLine(pod) || "";
+  const shippingLine = data.shippingLine || (reqType === "Container" ? "" : podToShippingLine(pod)) || "";
 
   let deliveryCity = data.deliveryCity || "";
   let deliveryState = data.deliveryState || "";

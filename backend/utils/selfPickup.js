@@ -25,7 +25,8 @@ function namedWarehouse(subject, body) {
 function readNote(subject, body) {
   if (NOT_PICKUPS.test(subject || "")) return null;
   const words = `${subject}\n${body}`;
-  const pin = readPin(words) || barePin(body);
+  const forwarded = /^\s*fwd?\s*:/i.test(subject || "") ? readPin(String(body).replace(/^.*(Forwarded message|From:).*$/gim, "")) : "";
+  const pin = readPin(words) || barePin(body) || forwarded;
   const pod = ((words.match(PORTS) || [])[1] || "").toUpperCase().replace(/APAPA|TINCAN/, "LAGOS");
   const shippingLine = /\b(SALLAUM|SALLUAM|SALAUM|SALUM)\b/i.test(words) ? "SALLAUM" : /\b(ACL|GRIMALDI)\b/i.test(words) ? "ACL" : "";
   const requestType = /\b(CONTAINER|WAREHOUSE)\b/i.test(words) ? "Container" : shippingLine || /\bRO[\s-]?RO\b/i.test(words) ? "RORO" : "";

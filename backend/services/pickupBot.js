@@ -117,7 +117,7 @@ async function readRequest(email) {
 
   const requestType = /\bWAREHOUSE\b/i.test(email.subject) ? "Container" : subj.requestType || f.requestType || "";
   const pod = subj.pod || ((f.pod || "").match(/TEMA|LAGOS|APAPA|LOME|COTONOU|DAKAR|ABIDJAN|DURBAN/) || [])[0] || "";
-  const shippingLine = subj.shippingLine || (requestType === "RORO" ? f.shippingLine : "") || podToShippingLine(pod) || "";
+  const shippingLine = subj.shippingLine || (requestType === "Container" ? "" : f.shippingLine || podToShippingLine(pod)) || "";
   const decoded = vin ? await decodeVin(vin) : null;
   const words = `${email.subject}\n${email.body}\n${email.pdfs.map((p) => p.filename).join("\n")}`;
   const pin = r.pin || readPin(words);
@@ -222,7 +222,7 @@ async function readSelfRequest(email, note) {
   const requestType = note.requestType || "RORO";
   const pod = note.pod || (past[0]?.pod || "").toUpperCase();
   const lastRoro = past.find((o) => o.requestType === "RORO" && (o.pod || "").toUpperCase() === pod && o.shippingLine);
-  const shippingLine = note.shippingLine || (requestType === "RORO" ? lastRoro?.shippingLine : "") || podToShippingLine(pod) || "";
+  const shippingLine = note.shippingLine || (requestType === "Container" ? "" : lastRoro?.shippingLine || podToShippingLine(pod)) || "";
 
   const buyer = await readBuyerPdf(pdf.data);
   const decoded = await decodeVin(vin);
