@@ -56,22 +56,23 @@ async function shrinkPhoto(buffer) {
   return sharp(buffer).rotate().resize(2600, 2600, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
 }
 
-/** The VIN printed on the title, or "" when the photos don't show a readable one. */
+/** The VIN printed on the title, or "" plus why there isn't one. */
 async function readVin(files) {
   try {
     const { extractTitleFields } = require("../utils/titleOcr");
     const images = files.filter((f) => !/pdf/i.test(f.mime));
-    if (!images.length) return "";
+    if (!images.length) return { vin: "", why: "no photos, only PDF" };
     const photos = [];
     for (const f of images) { // one at a time, to keep memory down
       const jpeg = /jpe?g/i.test(f.mime);
       photos.push({ buffer: jpeg ? await shrinkPhoto(f.data) : f.data, mimetype: f.mime, filename: f.name });
     }
     const { vin } = await extractTitleFields(photos);
-    return vin.replace(/[^A-Z0-9]/g, "");
+    const clean = vin.replace(/[^A-Z0-9]/g, "");
+    return { vin: clean, why: clean.length === 17 ? "" : `read "${clean}"` };
   } catch (e) {
     console.warn("[title-photo] couldn't read the VIN:", e.message);
-    return "";
+    return { vin: "", why: e.message.slice(0, 200) };
   }
 }
 
@@ -181,7 +182,7 @@ async function handle(gmail, id) {
       files.push({ name: a.name, mime: a.mime, data: Buffer.from(r.data.data, "base64url") });
     }
 
-    const vin = await readVin(files);
+    const { vin, why } = await readVin(files);
     const check = compareVin(vin, order.vin);
     if (check === "mismatch")
       return await hold(`the title shows VIN ${vin} but order ${ref} is VIN ${order.vin}`);
@@ -195,7 +196,7 @@ async function handle(gmail, id) {
 
     return done("uploaded", [
       added.length ? `${added.length} file(s) added to ${ref}` : `already in ${ref}`,
-      check === "match" ? "VIN matches" : "VIN not readable",
+      check === "match" ? "VIN matches" : `VIN not checked (${why || "order has no 17-character VIN"})`,
       received ? "marked Title received" : "",
       archived ? "email archived" : "email NOT archived",
     ].filter(Boolean).join(", "));
