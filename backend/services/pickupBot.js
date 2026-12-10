@@ -14,7 +14,7 @@ const { podToShippingLine } = require("../utils/warehouses");
 const Pricing = require("../models/Pricing");
 const AddressBook = require("../models/AddressBook");
 const { findTowRate } = require("../utils/towRate");
-const { createEmailOrder, attachEmailPdf } = require("../utils/createEmailOrder");
+const { createEmailOrder, attachEmailPdf, containerWarehouse } = require("../utils/createEmailOrder");
 const { readFormPdf } = require("../utils/orderRequestForm");
 const { readBuyerPdf } = require("../utils/receiptBuyer");
 const { uploadBufferToDrive } = require("../googleDrive");
@@ -115,7 +115,7 @@ async function readRequest(email) {
   }
   const f = form || {}, r = receipt || {};
 
-  const requestType = subj.requestType || f.requestType || "";
+  const requestType = /\bWAREHOUSE\b/i.test(email.subject) ? "Container" : subj.requestType || f.requestType || "";
   const pod = subj.pod || ((f.pod || "").match(/TEMA|LAGOS|APAPA|LOME|COTONOU|DAKAR|ABIDJAN|DURBAN/) || [])[0] || "";
   const shippingLine = subj.shippingLine || (requestType === "RORO" ? f.shippingLine : "") || podToShippingLine(pod) || "";
   const decoded = vin ? await decodeVin(vin) : null;
@@ -217,18 +217,12 @@ async function readSelfRequest(email, note) {
   const customerName = matchCustomer(note.customer, "", names)
     || (account && (matchCustomer(account, "", names) || account))
     || matchCustomer("", r.customerName, names);
-  // What the note leaves out follows the customer's recent orders; RORO or Container is
-  // only assumed when they have all been the same
+  // RORO unless the email says otherwise; port and shipping line follow the customer's last cars
   const past = customerName ? await Order.find({ customerName }).sort({ _id: -1 }).limit(8).select("requestType pod shippingLine").lean() : [];
-  const last = past[0];
-  const types = new Set(past.map((o) => o.requestType).filter(Boolean));
-  // Copart says nothing about it, so there most of their recent cars decide (and it's flagged)
-  const most = [...types].find((t) => past.filter((o) => o.requestType === t).length > past.length / 2);
-  const requestType = note.requestType || (types.size === 1 ? [...types][0] : (note.usual && most) || "");
-  const pod = note.pod || (last?.pod || "").toUpperCase();
+  const requestType = note.requestType || "RORO";
+  const pod = note.pod || (past[0]?.pod || "").toUpperCase();
   const lastRoro = past.find((o) => o.requestType === "RORO" && (o.pod || "").toUpperCase() === pod && o.shippingLine);
   const shippingLine = note.shippingLine || (requestType === "RORO" ? lastRoro?.shippingLine : "") || podToShippingLine(pod) || "";
-  const typeCheck = !note.requestType && types.size > 1 && requestType ? `Check RORO or Container: ${customerName} ships both ways, ${requestType} was assumed` : "";
 
   const buyer = await readBuyerPdf(pdf.data);
   const decoded = await decodeVin(vin);
@@ -266,7 +260,6 @@ async function readSelfRequest(email, note) {
   const why = [];
   if (receipts.size > 1) why.push("more than one car in the email");
   if (!customerName) why.push(`customer "${note.customer || r.customerName}" not found`);
-  if (!requestType) why.push("RORO or Container not stated");
   if (!pod) why.push("destination port not stated");
   if (!data.pickupCity || data.pickupState.length !== 2 || !data.pickupZip) why.push("pickup address not read");
   if (requestType === "RORO" && !why.length) {
@@ -274,7 +267,25 @@ async function readSelfRequest(email, note) {
     if (terminal) Object.assign(data, terminal, { shippingLine: shippingLine || terminal.shippingLine });
     else why.push("loading port for this yard not in the towing list");
   }
-  return { data, why, check, typeCheck };
+  return { data, why, check };
+}
+
+// Only while nothing has been arranged around the old delivery; otherwise it's flagged
+async function switchToContainer(order, named, subject) {
+  if (order.requestType === "Container") return;
+  const wh = containerWarehouse(named, order.pickupState);
+  const arranged = order.status !== "New Order" || (order.cdListings || []).some((l) => !l.removedAt);
+  if (!wh || arranged) {
+    order.holds.push({ holdType: "Custom", note: `Check RORO or Container: the email "${subject}" says container, but this car is already posted or dispatched`, createdAt: new Date() });
+  } else {
+    const was = `${order.requestType} to ${order.deliveryName || "-"}`;
+    Object.assign(order, {
+      requestType: "Container", deliveryName: wh.name, deliveryLocation: wh.name, deliveryAddress: wh.address,
+      deliveryCity: wh.city, deliveryState: wh.state, deliveryZip: wh.zip, pol: wh.pol, shippingLine: "",
+    });
+    order.timeline.push({ action: "Changed to Container", details: `From the email "${subject}": ${wh.name} (was ${was}).`, createdAt: new Date() });
+  }
+  await order.save();
 }
 
 const ignored = new Set(); // not requests: don't download them again every 5 minutes
@@ -302,17 +313,18 @@ async function handle(gmail, id) {
   const existing = await Order.findOne({ vin });
   if (existing) {
     // A second note about the same car is usually the PIN
-    if (own?.data.pin && !existing.pin) await Order.updateOne({ _id: existing._id }, { $set: { pin: own.data.pin } });
-    // Forwarding Copart's email with "TO NJ WAREHOUSE" says it's a container after all
-    if (note?.requestType === "Container" && existing.requestType !== "Container" && ["New Order", "Awaiting Pickup"].includes(existing.status)) {
-      await Order.updateOne({ _id: existing._id }, { $push: { holds: { holdType: "Custom", note: `Check RORO or Container: the email "${email.subject.trim()}" says container${note.warehouse ? ` (${note.warehouse} warehouse)` : ""}`, createdAt: new Date() } } });
+    if (own?.data.pin && !existing.pin) {
+      await Order.updateOne({ _id: existing._id }, { $set: { pin: own.data.pin } });
+      existing.pin = own.data.pin;
     }
+    // Forwarding a pickup with "TO NJ WAREHOUSE" switches that order to a container
+    if (note?.requestType === "Container") await switchToContainer(existing, note.warehouse, email.subject.trim());
     await EmailOrder.create({ gmailMessageId: id, status: "approved", vin, orderId: existing._id, orderRef: existing.refNumber });
     return;
   }
   if (await EmailOrder.exists({ vin, status: "pending" })) return;
 
-  const { data, why, formPdf, check, typeCheck } = own || await readRequest(email);
+  const { data, why, formPdf, check } = own || await readRequest(email);
   const eo = await EmailOrder.create({ ...data, status: "pending", reviewReason: why.join(", ") });
   if (why.length) {
     console.log(`[Pickup Bot] ${vin} needs review: ${why.join(", ")}`);
@@ -322,13 +334,9 @@ async function handle(gmail, id) {
   if (await Order.exists({ vin })) return;
   const order = await createEmailOrder(eo);
   await EmailOrder.updateOne({ _id: eo._id }, { $set: { auto: true } });
-  // Holds only where something had to be assumed
-  const holds = [
-    check && data.requestType !== "Container" && `Check consignee "${data.consigneeName}" — ${check}`,
-    typeCheck,
-  ].filter(Boolean).map((note) => ({ holdType: "Custom", note, createdAt: new Date() }));
+  // A hold only when the consignee rule couldn't be applied cleanly
   const push = {
-    ...(holds.length ? { holds: { $each: holds } } : {}),
+    ...(check && data.requestType !== "Container" ? { holds: { holdType: "Custom", note: `Check consignee "${data.consigneeName}" — ${check}`, createdAt: new Date() } } : {}),
     timeline: { action: "Pickup Bot", details: `Created automatically from the email "${email.subject.trim()}".`, createdAt: new Date() },
   };
   if (formPdf && order.driveFolderId) {
@@ -444,4 +452,4 @@ function startPickupBot() {
   setInterval(runPickupBot, 5 * 60 * 1000);
 }
 
-module.exports = { startPickupBot, runPickupBot, collectPins, readText, readSelfRequest, readEmail, readRequest, isRequest, subjectVin };
+module.exports = { startPickupBot, runPickupBot, collectPins, readText, readSelfRequest, switchToContainer, readEmail, readRequest, isRequest, subjectVin };
