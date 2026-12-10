@@ -806,6 +806,21 @@ function stateNameToAbbrev(name) {
   return US_STATE_NAME_TO_ABBREV[(name || "").toUpperCase().trim()] || "";
 }
 
+// "New Philadelphia Ohio 44663" → city, state, zip. The state is found from the end of the
+// line (longest name first, so "West Virginia" isn't read as "Virginia"), because cities
+// are often two words. Returns the same shape as a regex match: [line, city, state, zip].
+function splitCityStateZip(line) {
+  const m = String(line || "").match(/^(.+?)[,\s]+(\d{5})(?:-\d{4})?\s*$/);
+  if (!m) return null;
+  const head = m[1].replace(/[.,\s]+$/, "");
+  const names = Object.keys(US_STATE_NAME_TO_ABBREV).sort((a, b) => b.length - a.length);
+  const state = names.find((n) => head.toUpperCase().endsWith(` ${n}`) || head.toUpperCase().endsWith(`,${n}`))
+    || (head.match(/[,\s]([A-Z]{2})$/i) || [])[1];
+  if (!state) return null;
+  const city = head.slice(0, head.length - state.length).replace(/[,\s]+$/, "");
+  return city ? [line, city, head.slice(-state.length), m[2]] : null;
+}
+
 // ── IAA Buyer Receipt parser ───────────────────────────────────────────────
 // IAA PDFs lay out as:
 //   Left block:  Pick-Up Location block (branch name, street, city/state/zip, phone)
@@ -899,7 +914,7 @@ function parseIAAReceipt(text, lines, vin, vehicle) {
       if (block.length >= 3 && !pickupCity) {
         // "Justin Texas 76247" — state may be full name or abbreviation
         const cszLine = block[2];
-        const m = cszLine.match(/^(.+?)\s+(\w+(?:\s+\w+)?)\s+(\d{5})\s*$/i);
+        const m = splitCityStateZip(cszLine);
         if (m) {
           pickupCity  = cleanUpper(m[1].trim());
           const rawState = m[2].trim();
