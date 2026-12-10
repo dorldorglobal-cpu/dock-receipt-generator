@@ -35,6 +35,25 @@ const emailOrderSchema = new mongoose.Schema({
   pdfFilename: String,
   bodyText:   String,
 
+  // Pickup bot (services/pickupBot.js) — from the office's Order Request Form
+  pickupName:       String,
+  consigneeName:    String,
+  consigneeAddress: String,
+  consigneeCity:    String,
+  consigneeCountry: String,
+  towingQuote:      String,
+  source:           String,
+  dispatchMethod:   String,
+  deliveryAddress:  String,
+  deliveryCity:     String,
+  deliveryState:    String,
+  deliveryZip:      String,
+  pol:              String,
+
+  // Pickup bot
+  auto:         { type: Boolean, default: false }, // order created without review
+  reviewReason: { type: String, default: "" },     // why it was left for review
+
   // Set after approval
   orderId:    { type: mongoose.Schema.Types.ObjectId, ref: "Order" },
   orderRef:   String,

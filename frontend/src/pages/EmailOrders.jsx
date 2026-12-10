@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import CdListingButton from "../components/CdListingButton";
 
 const API = import.meta.env.VITE_API_URL || "";
 const f$ = (n) => `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -116,7 +117,7 @@ export default function EmailOrders() {
       <div className="page-header">
         <div>
           <h1 className="page-title">📧 Email Pickups</h1>
-          <p className="page-subtitle">Copart pickup emails auto-parsed into orders</p>
+          <p className="page-subtitle">New pickup requests become orders on their own; unclear ones wait here</p>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <button onClick={cleanup} disabled={cleaning}
@@ -209,6 +210,15 @@ export default function EmailOrders() {
                     <span>📅 <strong>Sale Date:</strong> {item.saleDate || "—"}</span>
                     {item.orderRef && <span>✅ <strong>Order Ref:</strong> #{item.orderRef}</span>}
                   </div>
+                  {item.status === "pending" && item.reviewReason && (
+                    <div style={{ marginTop: 8, fontSize: 12, color: "#f59e0b", fontWeight: 600 }}>⚠ Needs review: {item.reviewReason}</div>
+                  )}
+                  {item.auto && item.orderId && (
+                    <div style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 12, color: "#10b981", fontWeight: 700 }}>🤖 Created automatically</span>
+                      <CdListingButton api={API} orderId={item.orderId} onMessage={setMessage} />
+                    </div>
+                  )}
                   {item.charges && Object.keys(item.charges).length > 0 && (
                     <div style={{ marginTop: 8, fontSize: 11, color: "var(--text-muted)" }}>
                       {Object.entries(item.charges).map(([k, v]) => (

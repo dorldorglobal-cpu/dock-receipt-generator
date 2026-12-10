@@ -321,6 +321,12 @@ if (process.env.GMAIL_OAUTH_REFRESH_TOKEN && process.env.COPART_POLLER !== "off"
   startPoller();
 }
 
+// ── Pickup bot: creates orders from the office's pickup requests (live server only) ──
+if (process.env.RENDER && process.env.PICKUP_BOT !== "off" &&
+    (process.env.GMAIL_READ_REFRESH_TOKEN || process.env.GMAIL_OAUTH_REFRESH_TOKEN)) {
+  require("./services/pickupBot").startPickupBot();
+}
+
 // ── Start AES ITN poller (pulls ITNs back via the WebLink Inquiry API) ─────────
 if (process.env.AES_ITN_POLLER === "on") {
   const { startAesItnPoller } = require("./services/aesItnPoller");
