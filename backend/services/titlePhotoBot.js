@@ -53,7 +53,7 @@ async function shrinkPhoto(buffer) {
   const sharp = require("sharp");
   sharp.cache(false);
   sharp.concurrency(1);
-  return sharp(buffer).rotate().resize(2000, 2000, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
+  return sharp(buffer, { failOn: "none" }).rotate().resize(2000, 2000, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
 }
 
 /** The text on a photo or PDF, read by Google Drive: no AI key needed. */
@@ -83,7 +83,11 @@ async function readVin(files, orderVin) {
     try {
       let data = f.data, mime = f.mime;
       if (/hei[cf]/i.test(`${mime} ${f.name}`)) data = Buffer.from(await require("heic-convert")({ buffer: data, format: "JPEG", quality: 0.85 }));
-      if (!/pdf/i.test(`${mime} ${f.name}`)) { data = await shrinkPhoto(data); mime = "image/jpeg"; }
+      if (!/pdf/i.test(`${mime} ${f.name}`)) {
+        // a photo that won't resize goes to Drive as it came
+        try { data = await shrinkPhoto(data); mime = "image/jpeg"; }
+        catch (e) { console.warn(`[title-photo] couldn't resize ${f.name}:`, e.message); }
+      }
       else mime = "application/pdf";
       for (const vin of vinsIn(await driveText(data, mime))) {
         if (compareVin(vin, orderVin) === "match") return { vin, why: "" };
