@@ -1,5 +1,6 @@
 ﻿import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import ReleasedOwedBanner, { useReleasedUnpaid } from "../components/ReleasedOwed";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:4000";
 
@@ -29,6 +30,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [loadApprovals, setLoadApprovals] = useState({ loads: [], changes: [] });
   const navigate = useNavigate();
+  const releasedRows = useReleasedUnpaid();
 
   // Container loads built from Ghana office emails, waiting for approval
   useEffect(() => {
@@ -169,6 +171,8 @@ export default function Dashboard() {
           <button onClick={() => navigate("/orders/new")}>+ New Order</button>
         </div>
       </div>
+
+      <ReleasedOwedBanner rows={releasedRows} />
 
       {/* ── Container loads needing approval (from Ghana emails) ─────────────── */}
       {(loadApprovals.loads.length > 0 || loadApprovals.changes.length > 0) && (

@@ -34,6 +34,21 @@ async function withInvoices(orders) {
   });
 }
 
+// Release already with the customer, invoice still open (Dor Ldor Global Ghana left out)
+async function releasedUnpaid() {
+  const { isGhanaOffice } = require("../utils/releaseWatch");
+  const sent = await Order.find({
+    "release.forwardedAt": { $ne: null }, status: { $nin: ["Completed", "Canceled"] },
+  }).select(FIELDS).lean();
+  return (await withInvoices(sent.filter((o) => !isGhanaOffice(o)))).filter((r) => !r.invoicePaid);
+}
+
+// GET /api/releases/released-unpaid — drives the red money-owed alerts
+router.get("/released-unpaid", async (req, res) => {
+  try { res.json({ rows: await releasedUnpaid() }); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // GET /api/releases/pending
 //   rows        — paid orders whose release hasn't gone out, plus releases held (invoice not paid / no email)
 //                 and cars put on the list with a balance still owed (release.listedAt)
@@ -41,16 +56,11 @@ async function withInvoices(orders) {
 //                 Dor Ldor Global Ghana is left out: its invoices are always settled later.
 router.get("/pending", async (req, res) => {
   try {
-    const { isGhanaOffice } = require("../utils/releaseWatch");
     const waiting = await Order.find({
       "release.forwardedAt": null, status: { $ne: "Canceled" },
       $or: [{ status: "Paid" }, { "release.heldGmailId": { $nin: ["", null] } }, { "release.listedAt": { $ne: null } }],
     }).select(FIELDS).lean();
-    const sent = await Order.find({
-      "release.forwardedAt": { $ne: null }, status: { $nin: ["Completed", "Canceled"] },
-    }).select(FIELDS).lean();
-    const sentRows = (await withInvoices(sent.filter((o) => !isGhanaOffice(o)))).filter((r) => !r.invoicePaid);
-    res.json({ rows: await withInvoices(waiting), sentNotPaid: sentRows });
+    res.json({ rows: await withInvoices(waiting), sentNotPaid: await releasedUnpaid() });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

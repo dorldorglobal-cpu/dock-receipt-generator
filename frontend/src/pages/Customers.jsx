@@ -2,6 +2,7 @@
 import { useNavigate } from "react-router-dom";
 import CreditBadge, { useCustomerCredits, creditFor } from "../components/CreditBadge";
 import OwedBadge, { useCustomerOwed } from "../components/OwedBadge";
+import { useReleasedUnpaid, releasedByCustomer } from "../components/ReleasedOwed";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:4000";
 
@@ -306,6 +307,7 @@ export default function Customers() {
   const [customers, setCustomers]   = useState([]);
   const credits = useCustomerCredits(customers);
   const owed = useCustomerOwed(customers);
+  const released = releasedByCustomer(useReleasedUnpaid(customers));
   const [loading, setLoading]       = useState(true);
   const [search, setSearch]         = useState("");
   const [creating, setCreating]     = useState(false);
@@ -585,7 +587,7 @@ export default function Customers() {
                       {c.companyName || "—"}
                     </button>
                     <CreditBadge amount={creditFor(credits, c.companyName)} />
-                    <OwedBadge amount={creditFor(owed, c.companyName)} name={c.companyName} />
+                    <OwedBadge amount={creditFor(owed, c.companyName)} released={creditFor(released, c.companyName)} name={c.companyName} />
                     {isDup(c) && (
                       <span style={{ fontSize:9, fontWeight:700, color:"#f97316",
                         background:"rgba(249,115,22,0.15)", border:"1px solid rgba(249,115,22,0.4)",

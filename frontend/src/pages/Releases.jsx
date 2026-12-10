@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import ReleasedOwedBanner from "../components/ReleasedOwed";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:4000";
 const fmt$ = (n) => "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -183,7 +184,7 @@ export default function Releases() {
         When Sallaum's TELEX RELEASE or ACL's PRINT AT DESTINATION email arrives, the app forwards it to the
         customer's email on the order (checked every 15 minutes), and the order goes to <strong>Completed</strong>.
         {" "}If the invoice isn't paid yet, the release is <strong>held</strong> here and goes out by itself once the payment is recorded.
-        To release early for a good customer, click <strong>Send release</strong>: it moves to <em>Sent, not paid yet</em> below.
+        To release early for a good customer, click <strong>Send release</strong>: it moves to <em>Sent, not paid yet</em> at the top.
         Dor Ldor Global Ghana releases always go out right away.
       </p>
 
@@ -234,6 +235,37 @@ export default function Releases() {
 
       {error && <div style={{ color: "#dc2626" }}>{error}</div>}
       {!rows && !error && <div>Loading…</div>}
+
+      <ReleasedOwedBanner rows={sentNotPaid} link={false} />
+
+      {sentNotPaid.length > 0 && (
+        <div style={{ border: "3px solid #dc2626", borderRadius: 8, marginBottom: 24, overflow: "hidden" }}>
+          <div style={{ padding: "10px 12px", background: "rgba(239,68,68,0.08)" }}>
+            <strong style={{ color: "#dc2626", fontSize: 16 }}>Sent, not paid yet</strong>
+            <span style={{ color: "var(--text-secondary)", fontSize: 13, marginLeft: 10 }}>
+              Release already with the customer, invoice still open. Completed once the payment is recorded.
+            </span>
+          </div>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead><tr>
+              <th style={th}>Order</th><th style={th}>Customer</th><th style={th}>Vehicle</th>
+              <th style={th}>Invoice</th><th style={th}>Due</th><th style={th}>Release sent</th>
+            </tr></thead>
+            <tbody>
+              {sentNotPaid.map(r => (
+                <tr key={r._id}>
+                  <td style={td}><Link to={`/orders/${r._id}`}>#{r.refNumber}</Link></td>
+                  <td style={td}>{r.customerName}</td>
+                  <td style={td}>{r.vehicle}<div style={{ fontSize: 12, color: "var(--text-muted)", fontFamily: "monospace" }}>{r.last6}</div></td>
+                  <td style={td}>{r.invoiceNumber || <span style={{ color: "var(--text-muted)" }}>no invoice</span>}</td>
+                  <td style={{ ...td, color: "#dc2626", fontWeight: 600 }}>{r.balance != null ? fmt$(r.balance) : "—"}</td>
+                  <td style={td}>{fmtDate(r.forwardedAt)}<div style={{ fontSize: 12, color: "var(--text-muted)" }}>{r.forwardedTo}</div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {groups.map(g => {
         const key = `${g.line}|${g.voyage}`;
@@ -318,34 +350,6 @@ export default function Releases() {
         );
       })}
 
-      {sentNotPaid.length > 0 && (
-        <div style={{ border: "1px solid #fca5a5", borderRadius: 8, marginTop: 28, overflow: "hidden" }}>
-          <div style={{ padding: "10px 12px", background: "rgba(239,68,68,0.08)" }}>
-            <strong>Sent, not paid yet</strong>
-            <span style={{ color: "var(--text-secondary)", fontSize: 13, marginLeft: 10 }}>
-              Release already with the customer, invoice still open. Completed once the payment is recorded.
-            </span>
-          </div>
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead><tr>
-              <th style={th}>Order</th><th style={th}>Customer</th><th style={th}>Vehicle</th>
-              <th style={th}>Invoice</th><th style={th}>Due</th><th style={th}>Release sent</th>
-            </tr></thead>
-            <tbody>
-              {sentNotPaid.map(r => (
-                <tr key={r._id}>
-                  <td style={td}><Link to={`/orders/${r._id}`}>#{r.refNumber}</Link></td>
-                  <td style={td}>{r.customerName}</td>
-                  <td style={td}>{r.vehicle}<div style={{ fontSize: 12, color: "var(--text-muted)", fontFamily: "monospace" }}>{r.last6}</div></td>
-                  <td style={td}>{r.invoiceNumber || <span style={{ color: "var(--text-muted)" }}>no invoice</span>}</td>
-                  <td style={{ ...td, color: "#dc2626", fontWeight: 600 }}>{r.balance != null ? fmt$(r.balance) : "—"}</td>
-                  <td style={td}>{fmtDate(r.forwardedAt)}<div style={{ fontSize: 12, color: "var(--text-muted)" }}>{r.forwardedTo}</div></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
     </div>
   );
 }

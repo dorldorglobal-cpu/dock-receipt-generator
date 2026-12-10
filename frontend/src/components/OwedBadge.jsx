@@ -17,11 +17,28 @@ export function useCustomerOwed(refreshKey) {
   return owed;
 }
 
-// Red "OWES $1,255.00" pill; click to see those invoices. Renders nothing at zero.
-export default function OwedBadge({ amount, name, style }) {
-  if (!amount || amount <= 0.005) return null;
-  const f = Number(amount).toLocaleString("en-US", { style: "currency", currency: "USD" });
+// "TOTAL OWED $16,360.00" pill; click to see those invoices. When some of it is on
+// cars already released, a solid red pill says how much. Renders nothing at zero.
+export default function OwedBadge({ amount, released, name, style }) {
+  const fmt = (n) => Number(n).toLocaleString("en-US", { style: "currency", currency: "USD" });
+  const alarm = released > 0.005 && (
+    <Link
+      to="/releases"
+      onClick={(e) => e.stopPropagation()}
+      title={`${name} has ${fmt(released)} unpaid on cars already released.`}
+      style={{
+        display: "inline-block", marginLeft: 8, padding: "4px 10px", borderRadius: 6,
+        background: "#dc2626", border: "2px solid #7f1d1d", color: "#fff", fontSize: 13,
+        fontWeight: 800, textDecoration: "none", whiteSpace: "nowrap", verticalAlign: "middle",
+      }}
+    >
+      🚨 RELEASED, NOT PAID {fmt(released)}
+    </Link>
+  );
+  if (!amount || amount <= 0.005) return alarm || null;
+  const f = fmt(amount);
   return (
+    <>
     <Link
       to={`/invoices?owed=${encodeURIComponent(name)}`}
       onClick={(e) => e.stopPropagation()}
@@ -33,7 +50,9 @@ export default function OwedBadge({ amount, name, style }) {
         textDecoration: "none", whiteSpace: "nowrap", verticalAlign: "middle", ...style,
       }}
     >
-      OWES {f}
+      TOTAL OWED {f}
     </Link>
+    {alarm}
+    </>
   );
 }

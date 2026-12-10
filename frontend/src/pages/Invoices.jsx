@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { authUrl } from "../lib/auth";
 import CreditBadge, { useCustomerCredits, creditFor } from "../components/CreditBadge";
 import OwedBadge, { useCustomerOwed } from "../components/OwedBadge";
+import ReleasedOwedBanner, { useReleasedUnpaid, releasedByCustomer } from "../components/ReleasedOwed";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:4000";
 
@@ -46,6 +47,9 @@ export default function Invoices() {
   const [invoices,    setInvoices]    = useState([]);
   const credits = useCustomerCredits(invoices);   // re-fetched whenever the list reloads (e.g. after a payment)
   const owed = useCustomerOwed(invoices);
+  const releasedRows = useReleasedUnpaid(invoices);
+  const released = releasedByCustomer(releasedRows);
+  const releasedOrders = new Set(releasedRows.map((r) => String(r._id)));
   const [loading,     setLoading]     = useState(true);
   const [search,      setSearch]      = useState("");
   const [search2,     setSearch2]     = useState("");
@@ -623,6 +627,8 @@ export default function Invoices() {
         </div>
       )}
 
+      <ReleasedOwedBanner rows={releasedRows} />
+
       {owedBy && (
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14, fontSize: 14, color: "var(--text-secondary)" }}>
           Open balance for <strong style={{ color: "var(--text-primary)" }}>{owedBy}</strong>:
@@ -754,7 +760,10 @@ export default function Invoices() {
                     <td style={{ fontWeight: 600 }}>
                       {inv.customerName || "—"}
                       <CreditBadge amount={creditFor(credits, inv.customerName)} />
-                      <OwedBadge amount={creditFor(owed, inv.customerName)} name={inv.customerName} />
+                      <OwedBadge amount={creditFor(owed, inv.customerName)} released={creditFor(released, inv.customerName)} name={inv.customerName} />
+                      {releasedOrders.has(String(inv.orderId)) && (
+                        <div style={{ marginTop: 4, fontSize: 12, fontWeight: 800, color: "#dc2626" }}>🚨 THIS CAR IS RELEASED</div>
+                      )}
                     </td>
                     <td style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
                       {inv.vehicle || "—"}
