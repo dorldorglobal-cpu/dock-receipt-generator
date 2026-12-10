@@ -332,6 +332,11 @@ if (process.env.RENDER && process.env.TITLE_REJECTION_BOT !== "off" && process.e
   require("./services/titleRejectionBot").startTitleRejectionBot();
 }
 
+// ── Title photo bot: "<ref> title" emails → files go on the order, email archived (live server only) ──
+if (process.env.RENDER && process.env.TITLE_PHOTO_BOT !== "off" && process.env.GMAIL_READ_REFRESH_TOKEN) {
+  require("./services/titlePhotoBot").startTitlePhotoBot();
+}
+
 // ── Start AES ITN poller (pulls ITNs back via the WebLink Inquiry API) ─────────
 if (process.env.AES_ITN_POLLER === "on") {
   const { startAesItnPoller } = require("./services/aesItnPoller");
