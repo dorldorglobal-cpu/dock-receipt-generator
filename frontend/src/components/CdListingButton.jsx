@@ -92,10 +92,13 @@ export default function CdListingButton({ api, orderId, onMessage }) {
             </div>
             {data.suggested.history?.count > 0 && (
               <div style={{ ...text, marginTop: 8, fontSize: 13 }}>
-                <b>We've paid ${data.suggested.history.low} – ${data.suggested.history.high}</b> on this run
+                <b>We've paid ${data.suggested.history.low} – ${data.suggested.history.high}</b>{" "}
+                {data.suggested.history.near
+                  ? `from this yard to the ${data.suggested.history.near} port area (nearby delivery, not the exact one) `
+                  : "on this run "}
                 ({data.suggested.history.count} load{data.suggested.history.count > 1 ? "s" : ""}, past year)
                 {data.suggested.history.loads.map((h) => (
-                  <div key={h.ref}>#{h.ref} · ${h.amount} · {new Date(h.date).toLocaleDateString("en-US")} {h.carrier}</div>
+                  <div key={h.ref}>#{h.ref} · ${h.amount} · {new Date(h.date).toLocaleDateString("en-US")} {h.carrier}{data.suggested.history.near ? ` → ${h.to}` : ""}</div>
                 ))}
               </div>
             )}

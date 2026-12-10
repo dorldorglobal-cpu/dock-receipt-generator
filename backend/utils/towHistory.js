@@ -4,24 +4,45 @@
 const Order = require("../models/Order");
 const Expense = require("../models/Expense");
 const { normCity, normState } = require("./towRate");
+const { polFromText } = require("./ports");
 
 const flat = (s) => normCity(s).replace(/ /g, "");
 const isInop = (o) => o.condition === "Nonrunner" || o.condition === "Forklift";
 
+// The port a car was delivered to or around: from the terminal / city name, else the
+// order's loading port (warehouses don't name it). Newark and New York are one area.
+const portArea = (o) => {
+  const p = polFromText(`${o.deliveryName || ""} ${o.deliveryCity || ""}`) || polFromText(o.pol);
+  return p === "NEW YORK" ? "NEWARK" : p;
+};
+
+const none = () => ({ count: 0, low: 0, high: 0, loads: [], near: "" });
+
+// Same pickup yard and delivery city first; if nothing was paid on that, the same
+// yard to anywhere around the same port (`near` names it).
 async function pastTows(order, deliveryCity) {
-  const none = { count: 0, low: 0, high: 0, loads: [] };
   const city = flat(order.pickupCity);
   const state = normState(order.pickupState);
   const to = flat(deliveryCity);
-  if (!city || !state || !to) return none;
+  if (!city || !state || !to) return none();
 
   const candidates = await Order.find({ _id: { $ne: order._id }, pickupCity: { $nin: ["", null] } })
-    .select("refNumber pickupCity pickupState deliveryCity condition")
+    .select("refNumber pickupCity pickupState deliveryCity deliveryName pol condition")
     .lean();
-  const same = candidates.filter((o) =>
-    flat(o.pickupCity) === city && normState(o.pickupState) === state &&
-    flat(o.deliveryCity) === to && isInop(o) === isInop(order));
-  if (!same.length) return none;
+  const sameYard = candidates.filter((o) =>
+    flat(o.pickupCity) === city && normState(o.pickupState) === state && isInop(o) === isInop(order));
+
+  const exact = await paidOn(sameYard.filter((o) => flat(o.deliveryCity) === to));
+  if (exact.count) return exact;
+
+  const area = portArea({ ...order, deliveryCity });
+  if (!area) return none();
+  const near = await paidOn(sameYard.filter((o) => portArea(o) === area));
+  return near.count ? { ...near, near: area } : none();
+}
+
+async function paidOn(same) {
+  if (!same.length) return none();
 
   const byId = new Map(same.map((o) => [String(o._id), o]));
   const byRef = new Map(same.map((o) => [o.refNumber, o]));
@@ -37,15 +58,15 @@ async function pastTows(order, deliveryCity) {
   for (const b of bills) {
     const o = byId.get(String(b.orderId)) || byRef.get(b.orderRef);
     if (!o) continue;
-    const row = perCar.get(o.refNumber) || { ref: o.refNumber, amount: 0, date: b.date, carrier: b.vendor };
+    const row = perCar.get(o.refNumber) || { ref: o.refNumber, to: o.deliveryCity, amount: 0, date: b.date, carrier: b.vendor };
     row.amount += b.amount;
     if (b.date > row.date) Object.assign(row, { date: b.date, carrier: b.vendor });
     perCar.set(o.refNumber, row);
   }
   const loads = [...perCar.values()].sort((a, b) => b.date - a.date);
-  if (!loads.length) return none;
+  if (!loads.length) return none();
   const amounts = loads.map((l) => l.amount);
-  return { count: loads.length, low: Math.min(...amounts), high: Math.max(...amounts), loads: loads.slice(0, 5) };
+  return { count: loads.length, low: Math.min(...amounts), high: Math.max(...amounts), loads: loads.slice(0, 5), near: "" };
 }
 
 module.exports = { pastTows };
