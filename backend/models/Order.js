@@ -136,6 +136,7 @@ const orderSchema = new mongoose.Schema(
 
     lotNumber:      { type: String, default: "" },
     pin:            { type: String, default: "" },
+    pinEmailAt:     { type: Date }, // when the last PIN email handled by the pickup bot arrived
     isSubLot:       { type: Boolean, default: false },
     subLotMainYard: { type: String, default: "" },
 

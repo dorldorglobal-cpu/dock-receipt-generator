@@ -216,6 +216,7 @@ export default function EmailOrders() {
                   {item.auto && item.orderId && (
                     <div style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                       <span style={{ fontSize: 12, color: "#10b981", fontWeight: 700 }}>🤖 Created automatically</span>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: item.pin ? "#10b981" : "#f59e0b" }}>{item.pin ? "🔑 PIN received" : "⏳ Waiting for PIN"}</span>
                       <CdListingButton api={API} orderId={item.orderId} onMessage={setMessage} />
                     </div>
                   )}

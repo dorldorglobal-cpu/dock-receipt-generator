@@ -103,6 +103,10 @@ function buildListing(order, opts = {}) {
 
   if (!(price > 0)) problems.push("Enter the carrier pay.");
 
+  // A carrier can't collect an auction car without its PIN
+  const auction = order.lotNumber || order.buyerNumber || /copart|iaa|insurance auto/i.test(`${order.pickupName || ""} ${order.pickupLocation || ""}`);
+  if (auction && !order.pin) problems.push("No PIN yet. It usually comes in the office's second email, or type it on the order.");
+
   const now = opts.now || new Date();
   const expires = new Date(now.getTime() + 29 * 86400000);
 

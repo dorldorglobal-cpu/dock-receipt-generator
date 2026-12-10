@@ -18,6 +18,7 @@ const { readFormPdf } = require("../utils/orderRequestForm");
 const { readBuyerPdf } = require("../utils/receiptBuyer");
 const { uploadBufferToDrive } = require("../googleDrive");
 const { parseSubject } = require("./copartPoller");
+const { readPin } = require("../utils/readPin");
 
 const SENDER = process.env.PICKUP_BOT_FROM || "info@dorldorgh.com";
 // Only emails after the bot was switched on; older ones were entered by hand
@@ -112,7 +113,7 @@ async function readRequest(email) {
   const shippingLine = subj.shippingLine || (requestType === "RORO" ? f.shippingLine : "") || podToShippingLine(pod) || "";
   const decoded = vin ? await decodeVin(vin) : null;
   const words = `${email.subject}\n${email.body}\n${email.pdfs.map((p) => p.filename).join("\n")}`;
-  const pin = r.pin || ((words.match(/(?:Gate Pass PIN|PICK ?UP PIN|\bPIN)\s*[:#]\s*([A-Z0-9]{4,8})\b/i) || [])[1] || "");
+  const pin = r.pin || readPin(words);
 
   // Consignee (dock receipt): a buyer with a foreign address on the auction receipt is the
   // consignee; for a US buyer it's the consignee on the Order Request Form
@@ -173,10 +174,14 @@ async function readRequest(email) {
   return { data, why, formPdf, check };
 }
 
+const ignored = new Set(); // not requests: don't download them again every 5 minutes
+
 async function handle(gmail, id) {
   const email = await readEmail(gmail, id);
-  if (email.received < START || !isRequest(email.subject) || !subjectVin(email.subject)) return;
-  if (!email.from.toLowerCase().includes(SENDER)) return;
+  if (email.received < START || !isRequest(email.subject) || !subjectVin(email.subject) || !email.from.toLowerCase().includes(SENDER)) {
+    ignored.add(id);
+    return;
+  }
 
   const vin = subjectVin(email.subject);
   const existing = await Order.findOne({ vin });
@@ -211,21 +216,77 @@ async function handle(gmail, id) {
   console.log(`[Pickup Bot] Created order ${order.refNumber} (${vin})`);
 }
 
+// The PIN usually follows in a reply to the request ("Re: PICK UP FOR … #VIN")
+const replies = new Map(); // message id → { vin, pin, received }, so each is downloaded once
+
+// Headers and text only: replies carry screenshots there's no need to download
+async function readText(gmail, id) {
+  const { data } = await gmail.users.messages.get({ userId: "me", id, format: "full" });
+  const header = (n) => ((data.payload.headers || []).find((h) => h.name.toLowerCase() === n) || {}).value || "";
+  const find = (part) => (part.mimeType === "text/plain" && part.body?.data ? decode(part.body.data).toString("utf8")
+    : (part.parts || []).reduce((found, p) => found || find(p), ""));
+  return { subject: header("subject"), from: header("from"), received: Number(data.internalDate), body: find(data.payload) };
+}
+
+async function readReply(gmail, id) {
+  if (!replies.has(id)) {
+    const email = await readText(gmail, id);
+    const fromOffice = /@dorldorgh\.com/i.test(email.from) && !isRequest(email.subject);
+    replies.set(id, { vin: subjectVin(email.subject), pin: fromOffice ? readPin(email.body) : "", received: email.received });
+  }
+  return replies.get(id);
+}
+
+async function applyPin({ vin, pin, received }) {
+  const order = await Order.findOne({ vin, status: { $nin: ["Completed", "Canceled"] } })
+    .sort({ _id: -1 }).select("pin pinEmailAt refNumber").lean();
+  if (!order) {
+    // Still waiting for review: approving it will carry the PIN across
+    await EmailOrder.updateMany({ vin, status: "pending" }, { $set: { pin } });
+    return;
+  }
+  // Each PIN email counts once, so a PIN corrected on the order stays corrected
+  if (order.pinEmailAt && received <= order.pinEmailAt.getTime()) return;
+  const update = { $set: { pinEmailAt: new Date(received) } };
+  // Older emails only fill a blank; a newer "new pin" replaces what's there
+  if (order.pin !== pin && (!order.pin || received >= START)) {
+    update.$set.pin = pin;
+    update.$push = { timeline: { action: "PIN Received", details: `PIN ${pin} from the office's email${order.pin ? ` (was ${order.pin})` : ""}.`, createdAt: new Date() } };
+    await EmailOrder.updateMany({ orderId: order._id }, { $set: { pin } });
+    console.log(`[Pickup Bot] PIN added to order ${order.refNumber}`);
+  }
+  await Order.updateOne({ _id: order._id }, update);
+}
+
+async function collectPins(gmail) {
+  const list = await gmail.users.messages.list({ userId: "me", q: "from:dorldorgh.com subject:(PICK UP FOR) newer_than:4d", maxResults: 100 });
+  const done = new Set(); // newest first: only the latest PIN for each car counts
+  for (const msg of list.data.messages || []) {
+    try {
+      const reply = await readReply(gmail, msg.id);
+      if (!reply.vin || !reply.pin || done.has(reply.vin)) continue;
+      done.add(reply.vin);
+      await applyPin(reply);
+    } catch (e) { console.error(`[Pickup Bot] PIN message ${msg.id}: ${e.message}`); }
+  }
+}
+
 let running = false;
 async function runPickupBot() {
   if (running) return;
   running = true;
   try {
     const gmail = gmailClient();
-    const q = `from:${SENDER} subject:(PICK UP FOR) has:attachment newer_than:3d`;
+    const q = `from:${SENDER} subject:(PICK UP FOR) has:attachment newer_than:3d after:${Math.floor(START / 1000)}`;
     const list = await gmail.users.messages.list({ userId: "me", q, maxResults: 100 });
     const done = new Set(await EmailOrder.distinct("gmailMessageId"));
     // Oldest first, so order numbers follow the order the emails came in
     for (const msg of (list.data.messages || []).reverse()) {
-      if (done.has(msg.id)) continue;
+      if (done.has(msg.id) || ignored.has(msg.id)) continue;
       try { await handle(gmail, msg.id); }
       catch (e) { console.error(`[Pickup Bot] message ${msg.id}: ${e.message}`); }
     }
+    await collectPins(gmail);
   } catch (e) {
     console.error("[Pickup Bot]", e.message);
   } finally {
@@ -239,4 +300,4 @@ function startPickupBot() {
   setInterval(runPickupBot, 5 * 60 * 1000);
 }
 
-module.exports = { startPickupBot, runPickupBot, readEmail, readRequest, isRequest, subjectVin };
+module.exports = { startPickupBot, runPickupBot, collectPins, readText, readEmail, readRequest, isRequest, subjectVin };
