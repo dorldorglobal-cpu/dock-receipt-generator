@@ -327,6 +327,12 @@ if (process.env.RENDER && process.env.PICKUP_BOT !== "off" &&
   require("./services/pickupBot").startPickupBot();
 }
 
+// ── Dispatch sheets: file the signed sheet when a carrier accepts a load (live server only) ──
+if (process.env.RENDER && process.env.DISPATCH_SHEETS !== "off" &&
+    process.env.GMAIL_READ_REFRESH_TOKEN && process.env.CD_CLIENT_ID) {
+  require("./services/dispatchSheets").startDispatchSheets();
+}
+
 // ── Title rejection bot: "SHIPPER NOT LAST USPPI" → reply with the exporter's POA (live server only) ──
 if (process.env.RENDER && process.env.TITLE_REJECTION_BOT !== "off" && process.env.GMAIL_READ_REFRESH_TOKEN) {
   require("./services/titleRejectionBot").startTitleRejectionBot();

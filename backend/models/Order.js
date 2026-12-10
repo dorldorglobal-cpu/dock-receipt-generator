@@ -156,6 +156,7 @@ const orderSchema = new mongoose.Schema(
       removedAt:     { type: Date, default: null },
     }],
     cdPostingAt: { type: Date, default: null }, // lock against double posting
+    cdDispatchIds: [String], // dispatch sheets already filed from "accepted" emails
 
     // The first version's single listing — still read for orders posted with it
     cdListing: {
