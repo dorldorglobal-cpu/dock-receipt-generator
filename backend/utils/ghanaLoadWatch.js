@@ -182,6 +182,69 @@ async function matchOrders(units) {
 const unitLabel = (u) => `${u.order ? [u.order.year, u.order.make, u.order.model].filter(Boolean).join(" ") : u.ymm} ${u.vin}`.replace(/\s+/g, " ").trim();
 const partLabel = (p) => [p.owner, p.carrier, p.tracking, p.description].filter(Boolean).join(" — ");
 
+// ── Each car's own consignee (listed under the car) → that car's order ───────
+// The main consignee and notify party stay on the load.
+const POD_COUNTRY = { TEMA: "GHANA", TAKORADI: "GHANA", LAGOS: "NIGERIA", TINCAN: "NIGERIA", LOME: "TOGO", COTONOU: "BENIN", ABIDJAN: "IVORY COAST" };
+const CITY_RX = /\b(ACCRA|TEMA|KUMASI|TAKORADI|TAMALE|CAPE COAST|KOFORIDUA|SUNYANI|LAGOS|LOME|COTONOU|ABIDJAN)\b/g;
+
+// First mention only: a VIN can come up again further down, beside a parts order
+function unitConsignees(units) {
+  const seen = new Map();
+  for (const u of units) {
+    if (u.order && u.owner && !seen.has(String(u.order._id))) seen.set(String(u.order._id), { orderId: u.order._id, lines: u.owner.split(" · ") });
+  }
+  return [...seen.values()];
+}
+
+const ADDRESS_LINE = /\d|,|^(P\.?\s?O\b|BOX|NO\b|PLOT|HNO|H\/NO|HOUSE|C\/O|NEAR|COMMUNITY|TEL|PHONE|E-?MAIL|TIN)|\b(STREET|ST|ROAD|RD|ESTATE|JUNCTION)\b/i;
+
+function consigneeFields(lines, pod) {
+  let rows = lines.map((l, i) => (i ? l : l.replace(/^(CONSIGNEE|NAME)\s*[:\-–]\s*/i, "")));
+  // Names often break after the first word ("KWABENA" / "SARPONG")
+  if (rows.length > 1 && !/\s/.test(rows[0].trim()) && !ADDRESS_LINE.test(rows[1].trim())) rows = [`${rows[0].trim()} ${rows[1].trim()}`, ...rows.slice(2)];
+  const p = parseParty(rows);
+  const address = p.address.toUpperCase().replace(/,(\s*,)+/g, ",");
+  return {
+    consigneeName: p.name.toUpperCase(),
+    consigneeAddress: address,
+    consigneeCity: (address.match(CITY_RX) || []).pop() || "",
+    consigneeState: "",
+    consigneeZip: "",
+    consigneeCountry: POD_COUNTRY[String(pod || "").toUpperCase()] || "",
+  };
+}
+
+// What the load already knows; drafts built before this was stored are re-read from their email
+async function storedConsignees(load) {
+  if (load.unitConsignees?.length) return load.unitConsignees.map(c => ({ orderId: c.orderId, lines: [...c.lines] }));
+  if (!load.fromEmail?.body) return [];
+  return unitConsignees(await matchOrders(parseBody(load.fromEmail.body).units));
+}
+
+async function applyUnitConsignees(list, pod, loadName) {
+  let changed = 0;
+  for (const { orderId, lines } of list) {
+    const fields = consigneeFields(lines, pod);
+    if (!fields.consigneeName) continue;
+    const order = await Order.findById(orderId).select("status consigneeName consigneeAddress").lean();
+    if (!order || ["Completed", "Canceled", "Sailed", "Arrived"].includes(order.status)) continue;
+    if (order.consigneeName === fields.consigneeName && order.consigneeAddress === fields.consigneeAddress) continue;
+    await Order.updateOne({ _id: orderId }, {
+      $set: fields,
+      $push: { timeline: { action: "Consignee Updated", details: `${fields.consigneeName} (from the load list for ${loadName}; was ${order.consigneeName || "blank"})`, createdAt: new Date() } },
+    });
+    changed++;
+  }
+  return changed;
+}
+
+// Called when a draft is approved; only cars still on the load are touched
+async function applyLoadConsignees(load) {
+  const onLoad = new Set((load.orderIds || []).map(String));
+  const list = (await storedConsignees(load)).filter(c => onLoad.has(String(c.orderId)));
+  return applyUnitConsignees(list, load.pod, load.name);
+}
+
 /**
  * Handle one email. Returns { result, loadName, ... } (also stored as a LoadEmail row).
  */
@@ -216,7 +279,16 @@ async function handleEmail({ gmailId, subject, from, receivedAt, text }, { dryRu
     const partsAdded = parsed.parts.filter(p => !haveParts.has((p.tracking || p.description || "").toUpperCase())).map(partLabel);
     const changed = added.length || removed.length || partsAdded.length;
     const row = { ...base, result: changed ? "changed" : "same", loadId: existing._id, loadName: existing.name, added, removed, partsAdded };
-    if (!dryRun) await LoadEmail.create(row);
+    if (!dryRun) {
+      // The newest list wins for each car; a draft waits for approval before orders change
+      const latest = unitConsignees(units);
+      if (latest.length) {
+        const merged = new Map([...(await storedConsignees(existing)), ...latest].map(c => [String(c.orderId), c]));
+        await ContainerLoad.updateOne({ _id: existing._id }, { $set: { unitConsignees: [...merged.values()] } });
+        if (!existing.needsApproval) await applyUnitConsignees(latest, existing.pod, existing.name);
+      }
+      await LoadEmail.create(row);
+    }
     return row;
   }
 
@@ -243,6 +315,7 @@ async function handleEmail({ gmailId, subject, from, receivedAt, text }, { dryRu
     notifyName: parsed.notify.name, notifyAddress: parsed.notify.address, notifyPhone: parsed.notify.phone,
     notifyEmail: parsed.notify.email, notifyTin: parsed.notify.tin,
     parts: parsed.parts,
+    unitConsignees: unitConsignees(units),
     needsApproval: true,
     fromEmail: { gmailId, subject, from, receivedAt, body: String(text || "").slice(0, 20000) },
     emailWarnings: warnings,
@@ -279,4 +352,4 @@ async function scanLoadEmails({ days = 3, dryRun = false, only = null } = {}) {
   return out;
 }
 
-module.exports = { scanLoadEmails, handleEmail, parseSubject, parseBody, easternLoadName };
+module.exports = { scanLoadEmails, applyLoadConsignees, consigneeFields, handleEmail, parseSubject, parseBody, easternLoadName };

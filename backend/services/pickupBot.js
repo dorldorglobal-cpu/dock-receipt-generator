@@ -198,7 +198,7 @@ async function handle(gmail, id) {
   await EmailOrder.updateOne({ _id: eo._id }, { $set: { auto: true } });
   // A hold only when the consignee rule couldn't be applied cleanly
   const push = {
-    ...(check ? { holds: { holdType: "Custom", note: `Check consignee "${data.consigneeName}" — ${check}`, createdAt: new Date() } } : {}),
+    ...(check && data.requestType !== "Container" ? { holds: { holdType: "Custom", note: `Check consignee "${data.consigneeName}" — ${check}`, createdAt: new Date() } } : {}),
     timeline: { action: "Pickup Bot", details: `Created automatically from the email "${email.subject.trim()}".`, createdAt: new Date() },
   };
   if (formPdf && order.driveFolderId) {

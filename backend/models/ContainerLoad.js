@@ -68,6 +68,8 @@ const containerLoadSchema = new mongoose.Schema({
     body:       { type: String, default: "" },
   },
   emailWarnings: [{ type: String }],   // VINs not found, cars already in another load …
+  // The consignee listed under each car; copied to the car's order on approval
+  unitConsignees: [{ _id: false, orderId: { type: mongoose.Schema.Types.ObjectId, ref: "Order" }, lines: [String] }],
 
   customsHold:            { type: Boolean, default: false },
   customsHoldDate:        { type: Date },

@@ -125,6 +125,7 @@ async function approveLoad(load) {
   load.approvedAt = new Date();
   await load.save();
   await upsertConsignee(load);
+  await require("../utils/ghanaLoadWatch").applyLoadConsignees(load).catch(e => console.warn("[ContainerLoad] car consignees:", e.message));
   await syncLoadOrders(load).catch(e => console.warn("[ContainerLoad] status sync:", e.message));
 }
 router.post("/:id/approve", async (req, res) => {
