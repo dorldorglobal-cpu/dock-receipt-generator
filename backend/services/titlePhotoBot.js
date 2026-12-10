@@ -46,20 +46,14 @@ function titleAttachments(payload) {
   return out;
 }
 
-// Claude won't take very large photos; halve JPEGs until they fit (the original is what gets filed)
-function shrinkJpeg(buffer) {
-  const jpeg = require("jpeg-js");
-  let out = buffer;
-  while (out.length > 3.5 * 1024 * 1024) {
-    const { data, width, height } = jpeg.decode(out, { useTArray: true, maxMemoryUsageInMB: 1024 });
-    const w = width >> 1, h = height >> 1;
-    const small = Buffer.alloc(w * h * 4);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++)
-        for (let c = 0; c < 4; c++) small[(y * w + x) * 4 + c] = data[(y * 2 * width + x * 2) * 4 + c];
-    out = jpeg.encode({ data: small, width: w, height: h }, 85).data;
-  }
-  return out;
+// Claude won't take very large photos, so send a smaller copy (the original is what gets filed).
+// sharp resizes without unpacking the whole photo in memory; doing that in JS crashed the server.
+async function shrinkPhoto(buffer) {
+  if (buffer.length <= 3.5 * 1024 * 1024) return buffer;
+  const sharp = require("sharp");
+  sharp.cache(false);
+  sharp.concurrency(1);
+  return sharp(buffer).rotate().resize(2600, 2600, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
 }
 
 /** The VIN printed on the title, or "" when the photos don't show a readable one. */
@@ -68,9 +62,12 @@ async function readVin(files) {
     const { extractTitleFields } = require("../utils/titleOcr");
     const images = files.filter((f) => !/pdf/i.test(f.mime));
     if (!images.length) return "";
-    const { vin } = await extractTitleFields(images.map((f) => ({
-      buffer: /jpe?g/i.test(f.mime) ? shrinkJpeg(f.data) : f.data, mimetype: f.mime, filename: f.name,
-    })));
+    const photos = [];
+    for (const f of images) { // one at a time, to keep memory down
+      const jpeg = /jpe?g/i.test(f.mime);
+      photos.push({ buffer: jpeg ? await shrinkPhoto(f.data) : f.data, mimetype: f.mime, filename: f.name });
+    }
+    const { vin } = await extractTitleFields(photos);
     return vin.replace(/[^A-Z0-9]/g, "");
   } catch (e) {
     console.warn("[title-photo] couldn't read the VIN:", e.message);
@@ -238,4 +235,4 @@ function startTitlePhotoBot() {
   setInterval(runTitlePhotoBot, 5 * 60 * 1000);
 }
 
-module.exports = { startTitlePhotoBot, runTitlePhotoBot, refFromSubject, titleAttachments, compareVin, shrinkJpeg };
+module.exports = { startTitlePhotoBot, runTitlePhotoBot, refFromSubject, titleAttachments, compareVin, shrinkPhoto };
