@@ -43,6 +43,7 @@ const emailOrderSchema = new mongoose.Schema({
   consigneeCountry: String,
   towingQuote:      String,
   source:           String,
+  condition:        String,
   dispatchMethod:   String,
   deliveryAddress:  String,
   deliveryCity:     String,

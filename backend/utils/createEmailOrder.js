@@ -4,6 +4,30 @@ const Order = require("../models/Order");
 const Counter = require("../models/Counter");
 const { uploadBufferToDrive, createDriveFolder } = require("../googleDrive");
 
+// Drive: Dor L'dor Global > Website > New Orders, same as FOLDERS.OUTSTANDING in routes/orders.js
+const NEW_ORDERS_FOLDER = "1H1z3qz7Q9evi0RI3Bp2LHcVbIi72oAuj";
+
+// The order's Drive folder with the emailed receipt in it. A Drive failure doesn't stop the order.
+async function attachEmailPdf(order, eo) {
+  try {
+    if (!order.driveFolderId) {
+      const name = [`${order.refNumber} -`, [order.year, order.make, order.model].filter(Boolean).join(" "),
+        (order.vin || "").slice(-6), order.customerName ? `: ${order.customerName}` : ""].filter(Boolean).join(" ").trim();
+      const folder = await createDriveFolder(name, NEW_ORDERS_FOLDER);
+      order.driveFolderId   = folder.id;
+      order.driveFolderLink = folder.webViewLink;
+      await order.save();
+    }
+    if (!eo.pdfBuffer || order.files.some((f) => f.label === "Buyer Receipt")) return;
+    const filename = eo.pdfFilename || `${eo.lot}_receipt.pdf`;
+    const file = await uploadBufferToDrive(eo.pdfBuffer, filename, "application/pdf", order.driveFolderId);
+    order.files.push({ label: "Buyer Receipt", originalName: filename, filename, driveFileId: file.id, mimetype: "application/pdf" });
+    await order.save();
+  } catch (e) {
+    console.error(`[createEmailOrder] Drive upload for ${order.refNumber}:`, e.message);
+  }
+}
+
 async function createEmailOrder(eo, edits = {}) {
   // Merge any manual edits from the request body
   const data = { ...eo.toObject(), ...edits };
@@ -153,40 +177,14 @@ async function createEmailOrder(eo, edits = {}) {
     pod,
     shippingLine,
     titleStatus:   data.titleStatus || "Title",
+    ...(data.condition ? { condition: data.condition } : {}),
     status:        "New Order",
     source:        data.source || custDefaults.source || "Copart Email",
     notes:         data.notes || "",
   });
 
-  // Upload PDF to Drive if we have a root folder configured
-  const files = [];
-  if (eo.pdfBuffer && process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID) {
-    try {
-      const folderName = `${refNumber} - ${data.year || ""} ${data.make || ""} ${data.model || ""} - ${data.vin || ""}`.trim();
-      const folder = await createDriveFolder(folderName, process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID);
-      order.driveFolderId   = folder.id;
-      order.driveFolderLink = folder.webViewLink;
-
-      const driveFile = await uploadBufferToDrive(
-        eo.pdfBuffer, eo.pdfFilename || `${eo.lot}_receipt.pdf`,
-        "application/pdf", folder.id
-      );
-      files.push({
-        label: "Buyer Receipt",
-        originalName: eo.pdfFilename || `${eo.lot}_receipt.pdf`,
-        filename:    eo.pdfFilename || `${eo.lot}_receipt.pdf`,
-        driveFileId: driveFile.id,
-        mimetype:    "application/pdf",
-      });
-      order.files = files;
-      await order.save();
-    } catch (driveErr) {
-      console.error("[createEmailOrder] Drive upload error:", driveErr.message);
-      await order.save();
-    }
-  } else {
-    await order.save();
-  }
+  await order.save();
+  await attachEmailPdf(order, eo);
 
   eo.status   = "approved";
   eo.orderId  = order._id;
@@ -196,4 +194,4 @@ async function createEmailOrder(eo, edits = {}) {
   return order;
 }
 
-module.exports = { createEmailOrder };
+module.exports = { createEmailOrder, attachEmailPdf };

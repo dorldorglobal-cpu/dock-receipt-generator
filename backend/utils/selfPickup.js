@@ -18,12 +18,15 @@ function readNote(subject, body) {
   const shippingLine = /\b(SALLAUM|SALLUAM|SALAUM|SALUM)\b/i.test(words) ? "SALLAUM" : /\b(ACL|GRIMALDI)\b/i.test(words) ? "ACL" : "";
   const requestType = /\b(CONTAINER|WAREHOUSE)\b/i.test(words) ? "Container" : shippingLine || /\bRO[\s-]?RO\b/i.test(words) ? "RORO" : "";
   if (!pod && !requestType && !pin && !/PICK\s?-?UP/i.test(words)) return null;
+  const warehouse = requestType === "Container" ? ((String(subject).match(/\b(NJ|GA|TX|CA)\b/i) || [])[1] || "").toUpperCase() : "";
+  const condition = /\bFORK\s?LIFT\b/i.test(words) ? "Forklift" : /\bNON[\s-]?RUN(NER)?\b|\bINOP\b|DOES\s?N[O']?T\s+(RUN|START)/i.test(words) ? "Nonrunner" : "";
+  const towing = (words.match(/\bTOW(?:ING)?(?:\s*CHARGE)?\s*[:=]?\s*\$?\s*(\d{2,5})\b/i) || [])[1] || "";
   // The subject without the port, shipping type and counter is the customer's name
   const customer = String(subject || "").replace(/^\s*fwd?\s*:/i, "")
     .replace(new RegExp(PORTS.source, "gi"), " ")
-    .replace(/\b(RO[\s-]?RO|CONTAINER|PICK\s?-?UP|SALLAUM|SALLUAM|ACL|GRIMALDI|PIN|\d+)\b/gi, " ")
+    .replace(/\b(RO[\s-]?RO|CONTAINER|WAREHOUSE|NJ|GA|TX|CA|NON[\s-]?RUN(NER)?|FORK\s?LIFT|INOP|TOW(ING)?|PICK\s?-?UP|SALLAUM|SALLUAM|ACL|GRIMALDI|PIN|\d+)\b/gi, " ")
     .replace(/\s+/g, " ").trim();
-  return { customer, pod, shippingLine, requestType, pin };
+  return { customer, pod, shippingLine, requestType, pin, warehouse, condition, towing };
 }
 
 const squash = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");

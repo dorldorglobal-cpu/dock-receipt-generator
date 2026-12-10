@@ -13,7 +13,7 @@ const { decodeVin } = require("../utils/vinDecode");
 const { podToShippingLine } = require("../utils/warehouses");
 const Pricing = require("../models/Pricing");
 const { findTowRate } = require("../utils/towRate");
-const { createEmailOrder } = require("../utils/createEmailOrder");
+const { createEmailOrder, attachEmailPdf } = require("../utils/createEmailOrder");
 const { readFormPdf } = require("../utils/orderRequestForm");
 const { readBuyerPdf } = require("../utils/receiptBuyer");
 const { uploadBufferToDrive } = require("../googleDrive");
@@ -222,6 +222,9 @@ async function readSelfRequest(email, note) {
     pickupZip: r.pickupZip || "",
     buyerNumber: r.buyerNumber || "",
     pin: r.pin || note.pin,
+    deliveryName: note.warehouse,
+    condition: note.condition,
+    towingQuote: note.towing,
     pod,
     shippingLine,
     // A foreign buyer is the consignee; otherwise the customer's usual one is copied
@@ -244,7 +247,6 @@ async function readSelfRequest(email, note) {
     if (terminal) Object.assign(data, terminal, { shippingLine: shippingLine || terminal.shippingLine });
     else why.push("loading port for this yard not in the towing list");
   }
-  if (/NON[\s-]?RUN|FORK\s?LIFT|DOES\s?N[O']?T\s+(RUN|START)|INOP/i.test(`${email.subject}\n${email.body}`)) why.push("may not run");
   return { data, why, check };
 }
 
@@ -344,6 +346,16 @@ async function applyPin({ vin, pin, received }) {
   await Order.updateOne({ _id: order._id }, update);
 }
 
+// A Drive hiccup (or an order made before the folder fix) leaves the receipt unattached
+async function attachMissingReceipts() {
+  const made = await EmailOrder.find({ auto: true, createdAt: { $gte: new Date(START) }, pdfBuffer: { $exists: true } }).select("orderId").lean();
+  const bare = await Order.find({ _id: { $in: made.map((e) => e.orderId) }, "files.label": { $ne: "Buyer Receipt" } });
+  for (const order of bare) {
+    const eo = await EmailOrder.findOne({ orderId: order._id, auto: true });
+    if (eo?.pdfBuffer) await attachEmailPdf(order, eo);
+  }
+}
+
 async function collectPins(gmail) {
   const list = await gmail.users.messages.list({ userId: "me", q: "from:dorldorgh.com subject:(PICK UP FOR) newer_than:4d", maxResults: 100 });
   const done = new Set(); // newest first: only the latest PIN for each car counts
@@ -377,6 +389,7 @@ async function runPickupBot() {
       catch (e) { console.error(`[Pickup Bot] message ${msg.id}: ${e.message}`); }
     }
     await collectPins(gmail);
+    await attachMissingReceipts();
   } catch (e) {
     console.error("[Pickup Bot]", e.message);
   } finally {
