@@ -1,7 +1,8 @@
 ﻿import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { authUrl } from "../lib/auth";
 import CreditBadge, { useCustomerCredits, creditFor } from "../components/CreditBadge";
+import OwedBadge, { useCustomerOwed } from "../components/OwedBadge";
 
 const API = import.meta.env.VITE_API_URL || "http://localhost:4000";
 
@@ -38,9 +39,13 @@ const todayISO = () => new Date().toISOString().slice(0, 10);
 
 export default function Invoices() {
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const owedBy = params.get("owed") || "";   // set by clicking a customer's OWES badge
+  const sameName = (a, b) => String(a || "").trim().replace(/\s+/g, " ").toUpperCase() === String(b || "").trim().replace(/\s+/g, " ").toUpperCase();
 
   const [invoices,    setInvoices]    = useState([]);
   const credits = useCustomerCredits(invoices);   // re-fetched whenever the list reloads (e.g. after a payment)
+  const owed = useCustomerOwed(invoices);
   const [loading,     setLoading]     = useState(true);
   const [search,      setSearch]      = useState("");
   const [search2,     setSearch2]     = useState("");
@@ -133,6 +138,10 @@ export default function Invoices() {
 
   const displayedInvoices = (() => {
     let list = invoices.filter(i => {
+      if (owedBy) {
+        const paid = (i.payments || []).reduce((s, p) => s + p.amount, 0);
+        return sameName(i.customerName, owedBy) && i.status !== "paid" && (i.status !== "draft" || paid > 0) && (i.total || 0) - paid > 0.005;
+      }
       if (quickFilter === "outstanding") return i.status !== "paid";
       if (quickFilter === "overdue")     return i.status !== "paid" && i.dueDate && new Date(i.dueDate) < new Date();
       return true;
@@ -268,6 +277,11 @@ export default function Invoices() {
   };
 
   useEffect(() => { load(); }, [statusTab]);
+
+  // Coming in from an OWES badge: show every status, with no card filter on top
+  useEffect(() => {
+    if (owedBy) { setStatusTab("all"); setQuickFilter(null); setSearch2(""); }
+  }, [owedBy]);
 
   useEffect(() => {
     fetch(`${API}/api/invoices/overdue`)
@@ -609,6 +623,17 @@ export default function Invoices() {
         </div>
       )}
 
+      {owedBy && (
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14, fontSize: 14, color: "var(--text-secondary)" }}>
+          Open balance for <strong style={{ color: "var(--text-primary)" }}>{owedBy}</strong>:
+          <strong style={{ color: "#dc2626" }}>{f$(creditFor(owed, owedBy))}</strong>
+          <button onClick={() => setParams({})} style={{
+            fontSize: 11, padding: "2px 9px", borderRadius: 20, border: "1px solid var(--border)",
+            background: "var(--bg-panel)", color: "var(--text-muted)", cursor: "pointer",
+          }}>✕ Show all</button>
+        </div>
+      )}
+
       {/* ── Filters ── */}
       <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 18, flexWrap: "wrap" }}>
         <div style={{ display: "flex", border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden" }}>
@@ -729,6 +754,7 @@ export default function Invoices() {
                     <td style={{ fontWeight: 600 }}>
                       {inv.customerName || "—"}
                       <CreditBadge amount={creditFor(credits, inv.customerName)} />
+                      <OwedBadge amount={creditFor(owed, inv.customerName)} name={inv.customerName} />
                     </td>
                     <td style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
                       {inv.vehicle || "—"}

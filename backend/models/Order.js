@@ -230,6 +230,7 @@ const orderSchema = new mongoose.Schema(
       heldGmailId:  { type: String, default: "" },   // release came in but held (invoice not paid / no email)
       heldReason:   { type: String, default: "" },
       missingAt:    { type: Date, default: null },   // last time Send release found no release email in the inbox
+      listedAt:     { type: Date, default: null },   // put on the Releases list with a balance still owed
       remindedAt:   { type: Date, default: null },   // last reminder sent to the line (requested again)
     },
     emailNote: { type: String, default: "" }, // copy of buyer receipt email

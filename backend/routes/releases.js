@@ -36,6 +36,7 @@ async function withInvoices(orders) {
 
 // GET /api/releases/pending
 //   rows        — paid orders whose release hasn't gone out, plus releases held (invoice not paid / no email)
+//                 and cars put on the list with a balance still owed (release.listedAt)
 //   sentNotPaid — release already sent but the invoice isn't paid (early release for a good customer).
 //                 Dor Ldor Global Ghana is left out: its invoices are always settled later.
 router.get("/pending", async (req, res) => {
@@ -43,7 +44,7 @@ router.get("/pending", async (req, res) => {
     const { isGhanaOffice } = require("../utils/releaseWatch");
     const waiting = await Order.find({
       "release.forwardedAt": null, status: { $ne: "Canceled" },
-      $or: [{ status: "Paid" }, { "release.heldGmailId": { $nin: ["", null] } }],
+      $or: [{ status: "Paid" }, { "release.heldGmailId": { $nin: ["", null] } }, { "release.listedAt": { $ne: null } }],
     }).select(FIELDS).lean();
     const sent = await Order.find({
       "release.forwardedAt": { $ne: null }, status: { $nin: ["Completed", "Canceled"] },
@@ -84,6 +85,22 @@ router.post("/resend", express.json(), async (req, res) => {
     const { resendRelease } = require("../utils/releaseWatch");
     res.json(await resendRelease(req.body?.vin));
   } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+// POST /api/releases/:id/list — { listed: true|false }
+// Put a car on the Releases list while its invoice still has a balance (or take it
+// off). The balance stays owed, and nothing is sent until Send release is clicked.
+router.post("/:id/list", express.json(), async (req, res) => {
+  try {
+    const on = req.body?.listed !== false;
+    const o = await Order.findByIdAndUpdate(req.params.id, {
+      $set: { "release.listedAt": on ? new Date() : null },
+      $push: { timeline: { action: on ? "Added to Releases" : "Removed from Releases",
+        details: on ? "Put on the release list with a balance still owed" : "Taken off the release list", createdAt: new Date() } },
+    }, { new: true }).select("release").lean();
+    if (!o) return res.status(404).json({ error: "Order not found" });
+    res.json({ ok: true, listedAt: o.release?.listedAt || null });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // POST /api/releases/:id/mark-sent — release went to the customer some other way

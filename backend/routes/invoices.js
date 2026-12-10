@@ -422,6 +422,23 @@ router.get("/credits", async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── GET /api/invoices/owed — what each customer still owes ───────────────────
+// { "<customerName>": amount } over billed invoices (sent, or part-paid); drives
+// the OWES badges. Also registered before GET /:id.
+router.get("/owed", async (req, res) => {
+  try {
+    const open = await Invoice.find({ status: { $ne: "paid" } }).select("customerName total payments status").lean();
+    const owed = {};
+    for (const i of open) {
+      const paid = (i.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
+      if (i.status === "draft" && !paid) continue;
+      const due = (i.total || 0) - paid;
+      if (due > 0.005 && i.customerName) owed[i.customerName] = Math.round(((owed[i.customerName] || 0) + due) * 100) / 100;
+    }
+    res.json(owed);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── GET /api/invoices/:id — single invoice ────────────────────────────────────
 router.get("/:id", async (req, res) => {
   try {

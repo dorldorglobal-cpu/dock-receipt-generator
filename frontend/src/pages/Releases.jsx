@@ -177,7 +177,7 @@ export default function Releases() {
         </span>
       </div>
       <p style={{ margin: "0 0 16px", color: "var(--text-secondary)", fontSize: 13, maxWidth: 900 }}>
-        Paid orders whose release hasn't gone to the customer yet. <strong>Sallaum:</strong> tick the cars and click
+        Paid orders whose release hasn't gone to the customer yet, plus any added with a balance still owed. <strong>Sallaum:</strong> tick the cars and click
         Request releases. It replies on that voyage's RELEASES thread with "PLEASE RELEASE" and the last 6 of each VIN.
         {" "}<strong>ACL:</strong> the PAYMENT FOR RELEASE email is the request.
         When Sallaum's TELEX RELEASE or ACL's PRINT AT DESTINATION email arrives, the app forwards it to the
