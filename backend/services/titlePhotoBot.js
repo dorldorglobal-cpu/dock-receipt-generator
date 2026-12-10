@@ -4,6 +4,7 @@
 // no such order, nothing is uploaded, the email stays put and you get a note saying why.
 // Turn off with TITLE_PHOTO_BOT=off.
 const crypto = require("crypto");
+const { Readable } = require("stream");
 const Order = require("../models/Order");
 const TitleEmail = require("../models/TitleEmail");
 const { drive, createDriveFolder, uploadBufferToDrive } = require("../googleDrive");
@@ -46,34 +47,54 @@ function titleAttachments(payload) {
   return out;
 }
 
-// Claude won't take very large photos, so send a smaller copy (the original is what gets filed).
-// sharp resizes without unpacking the whole photo in memory; doing that in JS crashed the server.
+// A smaller, upright copy for reading the VIN (the original is what gets filed). Drive won't read
+// large images, and unpacking a big photo in JS ran the server out of memory, so use sharp.
 async function shrinkPhoto(buffer) {
-  if (buffer.length <= 3.5 * 1024 * 1024) return buffer;
   const sharp = require("sharp");
   sharp.cache(false);
   sharp.concurrency(1);
-  return sharp(buffer).rotate().resize(2600, 2600, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+  return sharp(buffer).rotate().resize(2000, 2000, { fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer();
 }
 
-/** The VIN printed on the title, or "" plus why there isn't one. */
-async function readVin(files) {
+/** The text on a photo or PDF, read by Google Drive: no AI key needed. */
+async function driveText(buffer, mimeType) {
+  let id;
   try {
-    const { extractTitleFields } = require("../utils/titleOcr");
-    const images = files.filter((f) => !/pdf/i.test(f.mime));
-    if (!images.length) return { vin: "", why: "no photos, only PDF" };
-    const photos = [];
-    for (const f of images) { // one at a time, to keep memory down
-      const jpeg = /jpe?g/i.test(f.mime);
-      photos.push({ buffer: jpeg ? await shrinkPhoto(f.data) : f.data, mimetype: f.mime, filename: f.name });
-    }
-    const { vin } = await extractTitleFields(photos);
-    const clean = vin.replace(/[^A-Z0-9]/g, "");
-    return { vin: clean, why: clean.length === 17 ? "" : `read "${clean}"` };
-  } catch (e) {
-    console.warn("[title-photo] couldn't read the VIN:", e.message);
-    return { vin: "", why: e.message.slice(0, 200) };
+    id = (await drive.files.create({
+      requestBody: { name: "temp title read", mimeType: "application/vnd.google-apps.document" },
+      media: { mimeType, body: Readable.from(buffer) },
+      ocrLanguage: "en", fields: "id", supportsAllDrives: true,
+    })).data.id;
+    return String((await drive.files.export({ fileId: id, mimeType: "text/plain" }, { responseType: "text" })).data);
+  } finally {
+    if (id) await drive.files.delete({ fileId: id, supportsAllDrives: true })
+      .catch((e) => console.warn("[title-photo] couldn't remove the temporary read file:", e.message));
   }
+}
+
+/** Things in the text that look like a VIN (the 17-digit title document number doesn't). */
+const vinsIn = (text) => (String(text || "").toUpperCase().match(/\b[A-HJ-NPR-Z0-9]{17}\b/g) || [])
+  .filter((v) => /[A-Z]/.test(v) && /\d{4}$/.test(v));
+
+/** The VIN printed on the title (the order's own if it's there), or "" plus why there isn't one. */
+async function readVin(files, orderVin) {
+  let other = "", failed = "";
+  for (const f of files) { // one at a time, to keep memory down
+    try {
+      let data = f.data, mime = f.mime;
+      if (/hei[cf]/i.test(`${mime} ${f.name}`)) data = Buffer.from(await require("heic-convert")({ buffer: data, format: "JPEG", quality: 0.85 }));
+      if (!/pdf/i.test(`${mime} ${f.name}`)) { data = await shrinkPhoto(data); mime = "image/jpeg"; }
+      else mime = "application/pdf";
+      for (const vin of vinsIn(await driveText(data, mime))) {
+        if (compareVin(vin, orderVin) === "match") return { vin, why: "" };
+        other = other || vin;
+      }
+    } catch (e) {
+      console.warn(`[title-photo] couldn't read ${f.name}:`, e.message);
+      failed = e.message.slice(0, 200);
+    }
+  }
+  return { vin: other, why: other ? "" : failed || "no VIN found on the photos" };
 }
 
 /** "match" (one misread character allowed), "mismatch", or "unread". */
@@ -182,7 +203,7 @@ async function handle(gmail, id) {
       files.push({ name: a.name, mime: a.mime, data: Buffer.from(r.data.data, "base64url") });
     }
 
-    const { vin, why } = await readVin(files);
+    const { vin, why } = await readVin(files, order.vin);
     const check = compareVin(vin, order.vin);
     if (check === "mismatch")
       return await hold(`the title shows VIN ${vin} but order ${ref} is VIN ${order.vin}`);
@@ -236,4 +257,4 @@ function startTitlePhotoBot() {
   setInterval(runTitlePhotoBot, 5 * 60 * 1000);
 }
 
-module.exports = { startTitlePhotoBot, runTitlePhotoBot, refFromSubject, titleAttachments, compareVin, shrinkPhoto };
+module.exports = { startTitlePhotoBot, runTitlePhotoBot, refFromSubject, titleAttachments, compareVin, shrinkPhoto, readVin, vinsIn };
