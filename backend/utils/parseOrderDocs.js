@@ -1353,6 +1353,16 @@ async function parseBuyerReceipt(filePath) {
     return null;
   }
 
+  // A street wrapped before its suffix ("8418 SOUTHWESTERN" / "BLVD.") is made one line
+  // again. The emptied line stays so the line numbers above don't move.
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const suffix = lines[i + 1].replace(/\.$/, "").trim();
+    if (/^\d{1,5}[A-Z]?\s+[A-Z]/i.test(lines[i]) && !US_STREET_SUFFIX_RX.test(lines[i]) && streetSuffixPat.test(suffix)) {
+      lines[i] = `${lines[i]} ${suffix}`;
+      lines[i + 1] = "";
+    }
+  }
+
   // ── Pass 1: Forward line scan from customer name ───────────────────────
   // Handles normal case where address is on its own line after customer block.
   // KEY: requires a US street suffix in the address line so foreign customer
