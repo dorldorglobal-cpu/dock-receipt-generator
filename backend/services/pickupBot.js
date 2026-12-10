@@ -15,6 +15,7 @@ const Pricing = require("../models/Pricing");
 const { findTowRate } = require("../utils/towRate");
 const { createEmailOrder } = require("../utils/createEmailOrder");
 const { readFormPdf } = require("../utils/orderRequestForm");
+const { readBuyerPdf } = require("../utils/receiptBuyer");
 const { uploadBufferToDrive } = require("../googleDrive");
 const { parseSubject } = require("./copartPoller");
 
@@ -113,6 +114,16 @@ async function readRequest(email) {
   const words = `${email.subject}\n${email.body}\n${email.pdfs.map((p) => p.filename).join("\n")}`;
   const pin = r.pin || ((words.match(/(?:Gate Pass PIN|PICK ?UP PIN|\bPIN)\s*[:#]\s*([A-Z0-9]{4,8})\b/i) || [])[1] || "");
 
+  // Consignee (dock receipt): a buyer with a foreign address on the auction receipt is the
+  // consignee; for a US buyer it's the consignee on the Order Request Form
+  const buyer = receiptPdf ? await readBuyerPdf(receiptPdf.data) : { foreign: null };
+  const consignee = buyer.foreign
+    ? { consigneeName: buyer.name, consigneeAddress: buyer.address, consigneeCity: buyer.city, consigneeCountry: buyer.country }
+    : { consigneeName: f.consigneeName || "", consigneeAddress: f.consigneeAddress || "", consigneeCity: f.consigneeCity || "", consigneeCountry: f.consigneeCountry || "" };
+  const check = buyer.foreign ? (buyer.sure ? "" : "check the buyer name and address split")
+    : buyer.foreign === null ? "couldn't read the buyer's address on the receipt, so the form's name is used"
+    : f.fromImporter ? "the form has no consignee, so the importer is used" : "";
+
   const data = {
     gmailMessageId: email.id,
     customerName: await office(),
@@ -134,10 +145,7 @@ async function readRequest(email) {
     pod,
     shippingLine,
     deliveryName: requestType === "Container" ? subj.deliveryName : "",
-    consigneeName: f.consigneeName || "",
-    consigneeAddress: f.consigneeAddress || "",
-    consigneeCity: f.consigneeCity || "",
-    consigneeCountry: f.consigneeCountry || "",
+    ...consignee,
     towingQuote: f.towingQuote || "",
     dispatchMethod: f.selfDispatch || /SELF[\s_-]*(DISPATCH|TOW|DELIVER)/i.test(words) ? "Self Dispatch" : "Post",
     pdfBuffer: receiptPdf?.data,
@@ -148,7 +156,7 @@ async function readRequest(email) {
   const why = [];
   if (!requestType) why.push("RORO or Container not stated");
   if (!form) why.push("no Order Request Form for this VIN");
-  else if (!data.consigneeName) why.push("consignee not read");
+  if (!data.consigneeName) why.push("consignee not read");
   // A container the client brings in themselves needs no pickup yard
   const noPickupNeeded = requestType === "Container" && data.dispatchMethod === "Self Dispatch";
   if (!noPickupNeeded) {
@@ -162,7 +170,7 @@ async function readRequest(email) {
     else why.push("loading port for this yard not in the towing list");
   }
   if (/NON[\s-]?RUN|FORK\s?LIFT|DOES\s?N[O']?T\s+(RUN|START)|INOP/i.test(words)) why.push("may not run");
-  return { data, why, formPdf };
+  return { data, why, formPdf, check };
 }
 
 async function handle(gmail, id) {
@@ -178,7 +186,7 @@ async function handle(gmail, id) {
   }
   if (await EmailOrder.exists({ vin, status: "pending" })) return;
 
-  const { data, why, formPdf } = await readRequest(email);
+  const { data, why, formPdf, check } = await readRequest(email);
   const eo = await EmailOrder.create({ ...data, status: "pending", reviewReason: why.join(", ") });
   if (why.length) {
     console.log(`[Pickup Bot] ${vin} needs review: ${why.join(", ")}`);
@@ -188,10 +196,9 @@ async function handle(gmail, id) {
   if (await Order.exists({ vin })) return;
   const order = await createEmailOrder(eo);
   await EmailOrder.updateOne({ _id: eo._id }, { $set: { auto: true } });
-  // The consignee goes on the shipping papers and the office doesn't always use the
-  // form's name, so a person confirms it
+  // A hold only when the consignee rule couldn't be applied cleanly
   const push = {
-    holds: { holdType: "Custom", note: `Check consignee — the pickup bot used "${data.consigneeName}" from the request form`, createdAt: new Date() },
+    ...(check ? { holds: { holdType: "Custom", note: `Check consignee "${data.consigneeName}" — ${check}`, createdAt: new Date() } } : {}),
     timeline: { action: "Pickup Bot", details: `Created automatically from the email "${email.subject.trim()}".`, createdAt: new Date() },
   };
   if (formPdf && order.driveFolderId) {

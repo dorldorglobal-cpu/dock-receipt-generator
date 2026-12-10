@@ -26,7 +26,7 @@ function readForm(text) {
   };
   const importer = party(/^IMPORTER\s*\/\s*CUSTOMER/i);
   const consignee = party(/^CONSIGNEE\s+DETAILS/i);
-  // An empty consignee block means the importer receives the car
+  // An empty consignee block falls back to the importer (flagged for a person to check)
   const receiver = consignee.name ? consignee : importer;
   const parts = (receiver.postal || receiver.residential || "").split(",").map((s) => s.trim()).filter(Boolean);
   const city = parts.length > 1 ? parts.pop() : "";
@@ -44,6 +44,7 @@ function readForm(text) {
     shippingLine: /GRIMALDI|\bACL\b/.test(line) ? "ACL" : /SALLAUM/.test(line) ? "SALLAUM" : "",
     selfDispatch: /SELF[\s_-]*(DISPATCH|TOW|DELIVER)/i.test(`${field("LOCATION")} ${field("BUYER LOT")}`),
     consigneeName: (receiver.name || "").toUpperCase(),
+    fromImporter: !consignee.name,
     consigneeAddress: parts.join(", ").toUpperCase(),
     consigneeCity: city.toUpperCase(),
     consigneeCountry: (receiver.country || "GHANA").toUpperCase(),
