@@ -19,8 +19,11 @@ const { readBuyerPdf } = require("../utils/receiptBuyer");
 const { uploadBufferToDrive } = require("../googleDrive");
 const { parseSubject } = require("./copartPoller");
 const { readPin } = require("../utils/readPin");
+const { readNote, matchCustomer } = require("../utils/selfPickup");
 
 const SENDER = process.env.PICKUP_BOT_FROM || "info@dorldorgh.com";
+// Our own inbox: pickups that came by WhatsApp are emailed here from it
+const SELF = (process.env.GMAIL_USER || "dorldorglobal@gmail.com").toLowerCase();
 // Only emails after the bot was switched on; older ones were entered by hand
 const START = Date.parse("2026-12-10T01:45:00Z");
 
@@ -174,24 +177,107 @@ async function readRequest(email) {
   return { data, why, formPdf, check };
 }
 
+// The same idea for an emailed-to-ourselves pickup: only the auction invoice and a short note
+async function readSelfRequest(email, note) {
+  const receipts = new Map(); // VIN → parsed invoice
+  for (const p of email.pdfs) {
+    const r = await parsePdf(p.data);
+    const vin = (r.vin || "").toUpperCase();
+    if (vin.length === 17 && r.lotNumber && !receipts.has(vin)) receipts.set(vin, { r, pdf: p });
+  }
+  if (!receipts.size) return null; // not an auction invoice, so not a pickup
+  const [vin, { r, pdf }] = receipts.entries().next().value;
+
+  const recent = await Order.aggregate([
+    { $match: { customerName: { $nin: ["", null] } } },
+    { $group: { _id: "$customerName", last: { $max: "$_id" } } },
+    { $sort: { last: -1 } },
+  ]);
+  const customerName = matchCustomer(note.customer, r.customerName, recent.map((c) => c._id));
+  // What the note leaves out follows the customer's recent orders; RORO or Container is
+  // only assumed when they have all been the same
+  const past = customerName ? await Order.find({ customerName }).sort({ _id: -1 }).limit(8).select("requestType pod shippingLine").lean() : [];
+  const last = past[0];
+  const types = new Set(past.map((o) => o.requestType).filter(Boolean));
+  const requestType = note.requestType || (types.size === 1 ? [...types][0] : "");
+  const pod = note.pod || (last?.pod || "").toUpperCase();
+  const shippingLine = note.shippingLine || (requestType === "RORO" && last?.pod?.toUpperCase() === pod ? last.shippingLine : "") || podToShippingLine(pod) || "";
+
+  const buyer = await readBuyerPdf(pdf.data);
+  const decoded = await decodeVin(vin);
+  const data = {
+    gmailMessageId: email.id,
+    customerName,
+    requestType,
+    vin,
+    lot: r.lotNumber,
+    year: decoded?.year || r.year || "",
+    make: decoded?.make || r.make || "",
+    model: decoded?.model || r.model || "",
+    color: r.color || "",
+    pickupName: r.pickupName || "",
+    pickupAddress: r.pickupAddress || "",
+    pickupCity: r.pickupCity || "",
+    pickupState: (r.pickupState || "").slice(0, 2),
+    pickupZip: r.pickupZip || "",
+    buyerNumber: r.buyerNumber || "",
+    pin: r.pin || note.pin,
+    pod,
+    shippingLine,
+    // A foreign buyer is the consignee; otherwise the customer's usual one is copied
+    ...(buyer.foreign ? { consigneeName: buyer.name, consigneeAddress: buyer.address, consigneeCity: buyer.city, consigneeCountry: buyer.country } : {}),
+    dispatchMethod: "Post",
+    pdfBuffer: pdf.data,
+    pdfFilename: pdf.filename,
+    bodyText: email.body,
+  };
+  const check = buyer.foreign ? (buyer.sure ? "" : "check the buyer name and address split") : "no foreign buyer on the invoice, so the customer's usual consignee was copied";
+
+  const why = [];
+  if (receipts.size > 1) why.push("more than one car in the email");
+  if (!customerName) why.push(`customer "${note.customer || r.customerName}" not found`);
+  if (!requestType) why.push("RORO or Container not stated");
+  if (!pod) why.push("destination port not stated");
+  if (!data.pickupCity || data.pickupState.length !== 2 || !data.pickupZip) why.push("pickup address not read");
+  if (requestType === "RORO" && !why.length) {
+    const terminal = await roroTerminal(data);
+    if (terminal) Object.assign(data, terminal, { shippingLine: shippingLine || terminal.shippingLine });
+    else why.push("loading port for this yard not in the towing list");
+  }
+  if (/NON[\s-]?RUN|FORK\s?LIFT|DOES\s?N[O']?T\s+(RUN|START)|INOP/i.test(`${email.subject}\n${email.body}`)) why.push("may not run");
+  return { data, why, check };
+}
+
 const ignored = new Set(); // not requests: don't download them again every 5 minutes
 
 async function handle(gmail, id) {
+  // Text first, so attachments are only downloaded for emails that look like pickups
+  const head = await readText(gmail, id);
+  const from = head.from.toLowerCase();
+  const fromOffice = from.includes(SENDER) && isRequest(head.subject) && !!subjectVin(head.subject);
+  const note = from.includes(SELF) ? readNote(head.subject, head.body) : null;
+  if (head.received < START || !(fromOffice || note)) {
+    ignored.add(id);
+    return;
+  }
   const email = await readEmail(gmail, id);
-  if (email.received < START || !isRequest(email.subject) || !subjectVin(email.subject) || !email.from.toLowerCase().includes(SENDER)) {
+  const own = note ? await readSelfRequest(email, note) : null;
+  if (note && !own) {
     ignored.add(id);
     return;
   }
 
-  const vin = subjectVin(email.subject);
+  const vin = own ? own.data.vin : subjectVin(email.subject);
   const existing = await Order.findOne({ vin });
   if (existing) {
+    // A second note about the same car is usually the PIN
+    if (own?.data.pin && !existing.pin) await Order.updateOne({ _id: existing._id }, { $set: { pin: own.data.pin } });
     await EmailOrder.create({ gmailMessageId: id, status: "approved", vin, orderId: existing._id, orderRef: existing.refNumber });
     return;
   }
   if (await EmailOrder.exists({ vin, status: "pending" })) return;
 
-  const { data, why, formPdf, check } = await readRequest(email);
+  const { data, why, formPdf, check } = own || await readRequest(email);
   const eo = await EmailOrder.create({ ...data, status: "pending", reviewReason: why.join(", ") });
   if (why.length) {
     console.log(`[Pickup Bot] ${vin} needs review: ${why.join(", ")}`);
@@ -277,11 +363,15 @@ async function runPickupBot() {
   running = true;
   try {
     const gmail = gmailClient();
-    const q = `from:${SENDER} subject:(PICK UP FOR) has:attachment newer_than:3d after:${Math.floor(START / 1000)}`;
-    const list = await gmail.users.messages.list({ userId: "me", q, maxResults: 100 });
+    const since = `has:attachment newer_than:3d after:${Math.floor(START / 1000)}`;
+    const found = [];
+    for (const q of [`from:${SENDER} subject:(PICK UP FOR) ${since}`, `from:${SELF} to:${SELF} filename:pdf ${since}`]) {
+      found.push(...((await gmail.users.messages.list({ userId: "me", q, maxResults: 100 })).data.messages || []));
+    }
     const done = new Set(await EmailOrder.distinct("gmailMessageId"));
     // Oldest first, so order numbers follow the order the emails came in
-    for (const msg of (list.data.messages || []).reverse()) {
+    // Gmail ids grow with time
+    for (const msg of found.sort((a, b) => a.id.localeCompare(b.id))) {
       if (done.has(msg.id) || ignored.has(msg.id)) continue;
       try { await handle(gmail, msg.id); }
       catch (e) { console.error(`[Pickup Bot] message ${msg.id}: ${e.message}`); }
@@ -300,4 +390,4 @@ function startPickupBot() {
   setInterval(runPickupBot, 5 * 60 * 1000);
 }
 
-module.exports = { startPickupBot, runPickupBot, collectPins, readText, readEmail, readRequest, isRequest, subjectVin };
+module.exports = { startPickupBot, runPickupBot, collectPins, readText, readSelfRequest, readEmail, readRequest, isRequest, subjectVin };
