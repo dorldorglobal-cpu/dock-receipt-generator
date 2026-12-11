@@ -1,6 +1,7 @@
 // Test stage: tell the office which orders the pickup bot added, so someone posts them.
 // One email per batch; a car still waiting for its PIN is mentioned again once it has it.
 // PICKUP_BOT_NOTIFY changes who gets it ("off" stops it).
+const { google } = require("googleapis");
 const Order = require("../models/Order");
 const EmailOrder = require("../models/EmailOrder");
 const { getGmailAccessToken } = require("./gmail");
@@ -18,7 +19,7 @@ async function buildDigest(since) {
       { auto: true, $or: [{ notifiedAt: null }, { waitingPin: true }] },
       { status: "pending", reviewReason: { $nin: ["", null] }, notifiedAt: null },
     ],
-  }).select("auto status orderId vin year make model customerName reviewReason notifiedAt waitingPin").sort({ createdAt: 1 }).lean();
+  }).select("auto status gmailMessageId orderId vin year make model customerName reviewReason notifiedAt waitingPin").sort({ createdAt: 1 }).lean();
 
   const ready = [], waiting = [], review = [], marks = [];
   for (const r of records) {
@@ -32,10 +33,10 @@ async function buildDigest(since) {
       marks.push({ id: r._id });
     } else if (o.pin) {
       ready.push(line(o));
-      marks.push({ id: r._id });
+      marks.push({ id: r._id, gmailId: r.gmailMessageId });
     } else if (!r.notifiedAt) {
       waiting.push(line(o));
-      marks.push({ id: r._id, waitingPin: true });
+      marks.push({ id: r._id, gmailId: r.gmailMessageId, waitingPin: true });
     }
   }
   if (!ready.length && !waiting.length && !review.length) return { marks, email: null };
@@ -55,6 +56,17 @@ async function buildDigest(since) {
       body: `${sections.join("\n\n")}\n\nTo post: open the order and click "CD Listing".`,
     },
   };
+}
+
+async function markRead(ids) {
+  if (!ids.length) return;
+  const auth = new google.auth.OAuth2(process.env.GMAIL_CLIENT_ID, process.env.GMAIL_CLIENT_SECRET);
+  auth.setCredentials({ refresh_token: process.env.GMAIL_READ_REFRESH_TOKEN || process.env.GMAIL_OAUTH_REFRESH_TOKEN });
+  const gmail = google.gmail({ version: "v1", auth });
+  for (const id of ids) {
+    try { await gmail.users.messages.modify({ userId: "me", id, requestBody: { removeLabelIds: ["UNREAD"] } }); }
+    catch (e) { console.warn("[Pickup Bot] couldn't mark an email read:", e.message); }
+  }
 }
 
 async function sendDigest(since) {
@@ -79,10 +91,13 @@ async function sendDigest(since) {
     if (!resp.ok) throw new Error(`notify email: ${(await resp.json()).error?.message || resp.status}`);
     console.log(`[Pickup Bot] Emailed: ${email.subject}`);
   }
+  // The office now has the order number, so the pickup email needn't stay unread.
+  // Ones needing a check are left as they are.
+  await markRead(marks.map((m) => m.gmailId).filter(Boolean));
   // Only marked once the email has gone, so a failed send is retried
   for (const m of marks) {
     await EmailOrder.updateOne({ _id: m.id }, { $set: { notifiedAt: new Date(), waitingPin: !!m.waitingPin } });
   }
 }
 
-module.exports = { buildDigest, sendDigest };
+module.exports = { buildDigest, sendDigest, markRead };

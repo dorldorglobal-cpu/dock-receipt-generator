@@ -22,7 +22,8 @@ const { parseSubject } = require("./copartPoller");
 const { readPin } = require("../utils/readPin");
 const { readNote, matchCustomer } = require("../utils/selfPickup");
 const { CUSTOMER_SENDERS, readCustomerNote } = require("../utils/customerPickup");
-const { sendDigest } = require("../utils/pickupDigest");
+const { sendDigest, markRead } = require("../utils/pickupDigest");
+const { sendReceived } = require("../utils/pickupReply");
 
 const SENDER = process.env.PICKUP_BOT_FROM || "info@dorldorgh.com";
 // Our own inbox: pickups that came by WhatsApp are emailed here from it
@@ -86,7 +87,7 @@ async function readEmail(gmail, id) {
     for (const p of part.parts || []) await walk(p);
   };
   await walk(data.payload);
-  return { id, headers, subject: header("subject"), from: header("from"), received: Number(data.internalDate), body, pdfs };
+  return { id, threadId: data.threadId, headers, subject: header("subject"), from: header("from"), received: Number(data.internalDate), body, pdfs };
 }
 
 async function parsePdf(pdf) {
@@ -290,8 +291,19 @@ async function switchToContainer(order, named, subject) {
 }
 
 const ignored = new Set(); // not requests: don't download them again every 5 minutes
+const copartMail = new Set(); // Copart assignment emails the bot has looked at
+const markedRead = new Set();
 
+// Copart's emails are only notices; once the bot has dealt with one it needn't stay unread
 async function handle(gmail, id) {
+  await handleEmail(gmail, id);
+  if (copartMail.has(id) && !markedRead.has(id)) {
+    markedRead.add(id);
+    await markRead([id]);
+  }
+}
+
+async function handleEmail(gmail, id) {
   // Text first, so attachments are only downloaded for emails that look like pickups
   const head = await readText(gmail, id);
   const from = head.from.toLowerCase();
@@ -309,6 +321,7 @@ async function handle(gmail, id) {
     ignored.add(id);
     return;
   }
+  if (fromCopart) copartMail.add(id);
 
   const vin = own ? own.data.vin : subjectVin(email.subject);
   const existing = await Order.findOne({ vin });
@@ -358,6 +371,11 @@ async function handle(gmail, id) {
   }
   await Order.updateOne({ _id: order._id }, { $push: push });
   console.log(`[Pickup Bot] Created order ${order.refNumber} (${vin})`);
+  // The order is in, so a reply that fails is only logged
+  try {
+    const to = await sendReceived(email);
+    if (to) await Order.updateOne({ _id: order._id }, { $push: { timeline: { action: "Pickup Reply Sent", details: `"Received with thanks" → ${to}`, createdAt: new Date() } } });
+  } catch (e) { console.error(`[Pickup Bot] reply for ${order.refNumber}:`, e.message); }
 }
 
 // The PIN usually follows in a reply to the request ("Re: PICK UP FOR … #VIN")
@@ -468,4 +486,4 @@ function startPickupBot() {
   setInterval(runPickupBot, 5 * 60 * 1000);
 }
 
-module.exports = { startPickupBot, runPickupBot, collectPins, readText, readSelfRequest, switchToContainer, readEmail, readRequest, isRequest, subjectVin };
+module.exports = { startPickupBot, runPickupBot, handle, collectPins, readText, readSelfRequest, switchToContainer, readEmail, readRequest, isRequest, subjectVin };
