@@ -24,6 +24,7 @@ const { readNote, matchCustomer } = require("../utils/selfPickup");
 const { CUSTOMER_SENDERS, readCustomerNote } = require("../utils/customerPickup");
 const { sendDigest, markRead } = require("../utils/pickupDigest");
 const { sendReceived } = require("../utils/pickupReply");
+const { emailPdf } = require("../utils/emailPdf");
 
 const SENDER = process.env.PICKUP_BOT_FROM || "info@dorldorgh.com";
 // Our own inbox: pickups that came by WhatsApp are emailed here from it
@@ -366,8 +367,16 @@ async function handleEmail(gmail, id) {
   if (formPdf && order.driveFolderId) {
     try {
       const file = await uploadBufferToDrive(formPdf.data, formPdf.filename, "application/pdf", order.driveFolderId);
-      push.files = { label: "Order Request Form", originalName: formPdf.filename, filename: formPdf.filename, driveFileId: file.id, mimetype: "application/pdf" };
+      push.files = { $each: [{ label: "Order Request Form", originalName: formPdf.filename, filename: formPdf.filename, driveFileId: file.id, mimetype: "application/pdf" }] };
     } catch (e) { console.error("[Pickup Bot] form upload:", e.message); }
+  }
+  // A copy of the email goes under the order's Email document, like a hand-made print to PDF
+  if (order.driveFolderId) {
+    try {
+      const name = `Email - ${(email.subject || "pickup").replace(/[\\/:*?"<>|\r\n]+/g, " ").trim().slice(0, 80)}.pdf`;
+      const file = await uploadBufferToDrive(await emailPdf(email), name, "application/pdf", order.driveFolderId);
+      push.files = { $each: [...(push.files?.$each || []), { label: "Email", originalName: name, filename: name, driveFileId: file.id, mimetype: "application/pdf" }] };
+    } catch (e) { console.error("[Pickup Bot] email copy:", e.message); }
   }
   await Order.updateOne({ _id: order._id }, { $push: push });
   console.log(`[Pickup Bot] Created order ${order.refNumber} (${vin})`);
