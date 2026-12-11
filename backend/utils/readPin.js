@@ -5,7 +5,8 @@ function readPin(text) {
   for (const m of top.matchAll(/\bPIN\b\s*(?:NUMBER|NO\.?|#|IS)?\s*[:#=\-]*\s*([A-Z0-9]{4,6})\b/gi)) {
     if (/\d/.test(m[1]) || /^[A-F]{4}$/i.test(m[1])) return m[1].toUpperCase();
   }
-  const pass = top.match(/\bGATE\s*PASS\s*(?:NUMBER|NO\.?|#)?\s*[:#=\-]*\s*(\d{4,6})\b/i);
-  return pass ? pass[1] : "";
+  // "Gate pass ::: 9AD6": letters allowed as long as there's a digit
+  const pass = top.match(/\bGATE\s*PASS\s*(?:NUMBER|NO\.?|#)?\s*[:#=\-]*\s*([A-Z0-9]{4,6})\b/i);
+  return pass && /\d/.test(pass[1]) ? pass[1].toUpperCase() : "";
 }
 module.exports = { readPin };

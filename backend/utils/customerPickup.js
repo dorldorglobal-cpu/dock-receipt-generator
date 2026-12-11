@@ -5,6 +5,7 @@ const { readNote } = require("./selfPickup");
 
 const CUSTOMER_SENDERS = {
   "silentzone85@gmail.com": "NUSAIB AUTOMOBILE VENTURES", // Umar Muhammad
+  "jim.oladayo@gmail.com": "Success energy autos", // Oladayo Jimoh, IAA pickups
 };
 
 // What they wrote this time, without the earlier messages quoted under a reply
@@ -26,7 +27,8 @@ function readCustomerNote(from, subject, body) {
   if (!note) return null;
   const heading = readNote("", String(subject).replace(/^\s*(re|fwd?)\s*[:;]\s*/i, "")) || {};
   // Whatever follows the standard line and the PIN is a request of its own
-  const request = words
+  // (only for the "...as POD" wording; a plain "find the receipt and gate pass" note has none)
+  const request = !/\bas\s+POD\b/i.test(words) ? "" : words
     .replace(/^.*?\bas\s+POD\b/i, "")
     .replace(/GATE\s?PASS\s*(PIN)?\s*[:#]?\s*[A-Z0-9]{4,6}\b/i, "")
     .replace(/^[\s.,;-]+|[\s.,;-]+$/g, "");
