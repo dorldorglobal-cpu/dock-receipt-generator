@@ -147,10 +147,12 @@ async function loaderCopy(load, orders, loaderBody, attachments) {
   const subject = `CONTAINER ${load.name} - APPROVED AND SENT TO LOADER`;
   return sendToCustomers(load, orders, (g, onlyCustomer) => {
     const ids = new Set(g.orders.map(o => String(o._id)));
+    // The Ghana office is on the whole container (they sent the load list), so they get all of it
+    const ghanaOffice = /@dorldorgh\.com/i.test(g.to);
     return {
       subject,
-      body: onlyCustomer && loaderBody ? loaderBody : bodyFor(load, g.orders),
-      attachments: attachments.filter(a => ids.has(String(a.orderId))),
+      body: (onlyCustomer || ghanaOffice) && loaderBody ? loaderBody : bodyFor(load, g.orders),
+      attachments: ghanaOffice ? attachments : attachments.filter(a => ids.has(String(a.orderId))),
     };
   }, subject);
 }
