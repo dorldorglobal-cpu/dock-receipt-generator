@@ -492,6 +492,27 @@ export default function Containers() {
     } catch (e) { flash("❌ " + e.message); }
     setDiscountBusy(false);
   };
+  // Save a typed "+ Add line" — same as a discount's Apply: it goes on the invoices and
+  // stays on the load, so it's still there after Billing is closed
+  const saveExtraLine = async (i) => {
+    const { label, amount, mode } = extraLines[i];
+    const same = appliedDiscounts.filter(d => d.kind === "charge" && d.label.trim().toLowerCase() === label.trim().toLowerCase());
+    if (same.length && !window.confirm(
+      `This load already has ${same.map(d => `"${d.label}" $${Number(d.amount).toFixed(2)}`).join(", ")}.\n\nAdd another $${Number(amount).toFixed(2)}?`)) return;
+    setDiscountBusy(true);
+    try {
+      const r = await fetch(`${API}/api/container-loads/${billingLoad._id}/discounts`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "charge", label, amount, mode }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "Couldn't save the line");
+      setExtraLines(p => p.filter((_, j) => j !== i));
+      await refreshBilling(billingLoad);
+      flash(`✅ "${label}" $${Number(amount).toFixed(2)} saved`);
+    } catch (e) { flash("❌ " + e.message); }
+    setDiscountBusy(false);
+  };
   // Discount on one billing row = the minus lines on its invoice (container or per-order)
   const rowDiscount = (row) => (row.invoice?.items || []).reduce((s, i) => s + (Number(i.amount) < 0 ? -Number(i.amount) : 0), 0);
   const applyRowAdj = async () => {
@@ -2391,10 +2412,17 @@ export default function Containers() {
                                 />
                               </div>
                             </td>
-                            <td />
+                            <td style={{ padding:"7px 8px", textAlign:"right" }}>
+                              <button onClick={() => saveExtraLine(i)} disabled={discountBusy || !(line.amount > 0) || !line.label.trim()}
+                                title="Save this line on the load and its invoices"
+                                style={{ background:"#059669", color:"#fff", border:"none", borderRadius:5, fontSize:11, fontWeight:700, padding:"3px 10px", cursor:"pointer",
+                                  opacity:(discountBusy || !(line.amount > 0) || !line.label.trim()) ? 0.5 : 1 }}>
+                                {discountBusy ? "…" : "Save"}
+                              </button>
+                            </td>
                             <td style={{ padding:"7px 8px", textAlign:"right", color:"var(--text-muted)", fontSize:12 }}>—</td>
                             <td style={{ padding:"7px 8px", textAlign:"center" }}>
-                              <button onClick={() => setExtraLines(p => p.filter((_,j) => j!==i))}
+                              <button onClick={() => setExtraLines(p => p.filter((_,j) => j!==i))} disabled={discountBusy}
                                 style={{ background:"none", border:"none", color:"#f87171", cursor:"pointer", fontSize:14 }}>✕</button>
                             </td>
                           </tr>

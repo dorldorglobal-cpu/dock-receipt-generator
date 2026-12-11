@@ -513,7 +513,7 @@ router.post("/:id/discounts", express.json(), async (req, res) => {
 
     const load = await ContainerLoad.findById(req.params.id);
     if (!load) return res.status(404).json({ error: "Not found" });
-    const r = await applyLoadAdjustment(load, { kind, label, amount, invoiceId: req.body?.invoiceId });
+    const r = await applyLoadAdjustment(load, { kind, label, amount, invoiceId: req.body?.invoiceId, mode: req.body?.mode });
     if (r.error) return res.status(400).json({ error: r.error });
     await load.save();
     res.json({ discounts: load.discounts });
