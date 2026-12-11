@@ -1315,7 +1315,7 @@ async function parseBuyerReceipt(filePath) {
 
   // US street suffix — required to distinguish US addresses from foreign ones.
   // Foreign customer addresses (e.g. "100 KWAKWACI KANOKANO") have no standard suffix.
-  const US_STREET_SUFFIX_RX = /\b(STREET|ST|AVENUE|AVE|BOULEVARD|BLVD|ROAD|RD|DRIVE|DR|LANE|LN|WAY|HIGHWAY|HWY|COURT|CT|PLACE|PL|CIRCLE|CIR|TRAIL|TERRACE|TER|PKWY|PARKWAY|PIKE|NE|NW|SE|SW)\b/i;
+  const US_STREET_SUFFIX_RX = /\b(STREET|ST|AVENUE|AVE|BOULEVARD|BLVD|ROAD|RD|DRIVE|DR|LANE|LN|WAY|HIGHWAY|HWY|COURT|CT|PLACE|PL|CIRCLE|CIR|TRAIL|TERRACE|TER|PKWY|PARKWAY|PIKE|INTERSTATE|ROUTE|RTE|NE|NW|SE|SW)\b/i;
 
   // Copart PDFs sometimes jam city+state+zip with no spaces: "WINDSORNJ08561"
   // Build a regex that can peel apart: ([city letters])([2-letter state])(\d{5})

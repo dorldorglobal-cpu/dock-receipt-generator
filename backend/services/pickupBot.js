@@ -21,6 +21,7 @@ const { uploadBufferToDrive } = require("../googleDrive");
 const { parseSubject } = require("./copartPoller");
 const { readPin } = require("../utils/readPin");
 const { readNote, matchCustomer } = require("../utils/selfPickup");
+const { CUSTOMER_SENDERS, readCustomerNote } = require("../utils/customerPickup");
 const { sendDigest } = require("../utils/pickupDigest");
 
 const SENDER = process.env.PICKUP_BOT_FROM || "info@dorldorgh.com";
@@ -297,7 +298,7 @@ async function handle(gmail, id) {
   const fromOffice = from.includes(SENDER) && isRequest(head.subject) && !!subjectVin(head.subject);
   const fromCopart = from.includes(COPART) && /assigned to you for pickup/i.test(head.subject);
   const note = fromCopart ? { customer: "", pod: "", shippingLine: "", requestType: "", pin: readPin(head.body), usual: true }
-    : from.includes(SELF) ? readNote(head.subject, head.body) : null;
+    : from.includes(SELF) ? readNote(head.subject, head.body) : readCustomerNote(head.from, head.subject, head.body);
   if (head.received < START || !(fromOffice || note)) {
     ignored.add(id);
     return;
@@ -339,9 +340,14 @@ async function handle(gmail, id) {
   if (await Order.exists({ vin })) return;
   const order = await createEmailOrder(eo);
   await EmailOrder.updateOne({ _id: eo._id }, { $set: { auto: true } });
-  // A hold only when the consignee rule couldn't be applied cleanly
+  // A hold when the consignee rule couldn't be applied cleanly
+  // Anything else the customer asked for is held up where it gets seen
+  const holds = [
+    check && data.requestType !== "Container" && `Check consignee "${data.consigneeName}" — ${check}`,
+    note?.request && `Check customer request: "${note.request}"`,
+  ].filter(Boolean).map((text) => ({ holdType: "Custom", note: text, createdAt: new Date() }));
   const push = {
-    ...(check && data.requestType !== "Container" ? { holds: { holdType: "Custom", note: `Check consignee "${data.consigneeName}" — ${check}`, createdAt: new Date() } } : {}),
+    ...(holds.length ? { holds: { $each: holds } } : {}),
     timeline: { action: "Pickup Bot", details: `Created automatically from the email "${email.subject.trim()}".`, createdAt: new Date() },
   };
   if (formPdf && order.driveFolderId) {
@@ -431,7 +437,8 @@ async function runPickupBot() {
     const gmail = gmailClient();
     const since = `has:attachment newer_than:3d after:${Math.floor(START / 1000)}`;
     const found = [];
-    for (const q of [`from:${SENDER} subject:(PICK UP FOR) ${since}`, `from:${SELF} to:${SELF} filename:pdf ${since}`, `from:${COPART} ${since}`]) {
+    for (const q of [`from:${SENDER} subject:(PICK UP FOR) ${since}`, `from:${SELF} to:${SELF} filename:pdf ${since}`, `from:${COPART} ${since}`,
+      ...Object.keys(CUSTOMER_SENDERS).map((address) => `from:${address} filename:pdf ${since}`)]) {
       found.push(...((await gmail.users.messages.list({ userId: "me", q, maxResults: 100 })).data.messages || []));
     }
     const done = new Set(await EmailOrder.distinct("gmailMessageId"));
