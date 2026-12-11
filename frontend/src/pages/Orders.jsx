@@ -285,7 +285,8 @@ export default function Orders() {
           {filtered.map(o => {
             const sc = statusStyle(o.status);
             return (
-              <tr key={o._id} onClick={() => navigate(`/orders/${o._id}`)} style={{ cursor: "pointer" }}>
+              <tr key={o._id} onClick={() => navigate(`/orders/${o._id}`)}
+                style={{ cursor: "pointer", ...(o.needsPost ? { background: "rgba(245,158,11,0.10)", boxShadow: "inset 4px 0 0 #f59e0b" } : {}) }}>
                 <td>
                   <strong>{o.refNumber}</strong>
                   {o.requestType && (
@@ -383,6 +384,18 @@ export default function Orders() {
                       <option key={s} value={s}>{s}</option>
                     ))}
                   </select>
+                  {o.needsPost && (
+                    <div style={{ marginTop: 5 }}>
+                      <span title={o.waitingPin ? "Added, but an auction car needs its PIN before it can be posted" : "Open the order and click CD Listing"}
+                        style={{ display: "inline-block", fontSize: 10, fontWeight: 800, padding: "2px 7px", borderRadius: 4,
+                          letterSpacing: "0.04em", textTransform: "uppercase", whiteSpace: "nowrap",
+                          background: o.waitingPin ? "rgba(148,163,184,0.2)" : "#f59e0b",
+                          color: o.waitingPin ? "#94a3b8" : "#1f1300",
+                          border: `1px solid ${o.waitingPin ? "rgba(148,163,184,0.4)" : "#d97706"}` }}>
+                        {o.waitingPin ? "⏳ Waiting for PIN" : "📮 Post to Central"}
+                      </span>
+                    </div>
+                  )}
                 </td>
                 <td style={{ textAlign: "center", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
                   <button title="Edit" onClick={() => navigate(`/orders/${o._id}`)}

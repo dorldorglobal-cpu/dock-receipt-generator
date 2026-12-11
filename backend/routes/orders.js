@@ -583,12 +583,15 @@ const ORDER_LIST_SELECT =
   "pickupLocation pickupCity pol pod vessel voyage shippingLine bookingNumber containerNumber " +
   "lotNumber condition fuelType " +
   "consigneeName consigneeAddress consigneeCity consigneeCountry " +
-  "charges holds createdAt updatedAt";
+  "charges holds createdAt updatedAt " +
+  "pin cdListings.listingId cdListings.removedAt cdListing.listingId cdListing.removedAt"; // → needsPost, below
 
 router.get("/", async (req, res) => {
   try {
     const Invoice = require("../models/Invoice");
     const ContainerLoad = require("../models/ContainerLoad");
+    // Orders from 12/11/2026 12:30 PM ET on: earlier ones were posted to Central Dispatch by hand
+    const POST_FLAG_FROM = new Date("2026-12-11T17:30:00Z");
     const [orders, paidInvoices, loads] = await Promise.all([
       Order.find().select(ORDER_LIST_SELECT).sort({ createdAt: -1 }).lean(),
       Invoice.find({ status: "paid" }).select("orderId").lean(),
@@ -603,9 +606,13 @@ router.get("/", async (req, res) => {
     const result = orders.map(o => {
       const c = o.charges || {};
       const revenue = Number(c.towingCharge || 0) + Number(c.oceanFreight || 0);
-      const { charges: _c, ...rest } = o;
+      const { charges: _c, pin, cdListings, cdListing, ...rest } = o;
       const l = loadBy.get(String(o._id));
-      return { ...rest, revenue, invoicePaid: paidIds.has(String(o._id)),
+      // A new order waiting to be posted to Central Dispatch: still New Order, not self dispatch,
+      // nothing live on CD. An auction car also needs its PIN first.
+      const onCd = (cdListings || []).some(x => !x.removedAt) || (cdListing?.listingId && !cdListing.removedAt);
+      const needsPost = new Date(o.createdAt) >= POST_FLAG_FROM && (o.status || "New Order") === "New Order" && o.dispatchMethod !== "Self Dispatch" && !onCd;
+      return { ...rest, needsPost, waitingPin: needsPost && !!o.lotNumber && !pin, revenue, invoicePaid: paidIds.has(String(o._id)),
         loadBooking: (l?.bookingNumber || "").trim(), loadContainer: (l?.containerNumber || "").trim() };
     });
     res.json(result);
