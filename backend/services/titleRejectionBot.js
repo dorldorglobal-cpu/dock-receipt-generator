@@ -10,11 +10,12 @@ const { normCustomerName } = require("../utils/customerMatch");
 const { b64lines } = require("../utils/mime");
 
 const POA_FOLDER = process.env.POA_FOLDER_ID || "1FdNiluBKZXY0PLTc5-oFvrg7CV8QRs3t";
-const QUERY = 'from:nortonlilly.com subject:"REJECTED TITLE" -in:sent newer_than:3d';
+// Sallaum rejections: "NLI REJECTED TITLE - …"; Grimaldi (ACL) rejections: "Title Rejections - POL Freeport / <VIN>"
+const QUERY = 'from:nortonlilly.com (subject:"REJECTED TITLE" OR subject:"Title Rejections") -in:sent newer_than:3d';
 // Only emails after the bot was switched on; older ones were answered by hand
 const START = Date.parse("2026-12-10T02:30:00Z");
 // The POA only ever goes to these domains
-const OK_DOMAINS = /@(nortonlilly\.com|sallaumlines\.us|sallaumlines\.com)$/i;
+const OK_DOMAINS = /@(nortonlilly\.com|sallaumlines\.us|sallaumlines\.com|aclcargo\.com)$/i;
 
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const encSubject = (s) => `=?UTF-8?B?${Buffer.from(s).toString("base64")}?=`;
@@ -23,12 +24,18 @@ const addresses = (s) => (String(s || "").match(/[^\s<>,;"']+@[^\s<>,;"']+\.[a-z
 
 const subjectVins = (subject) => [...new Set(String(subject || "").toUpperCase().match(/\b[A-HJ-NPR-Z0-9]{17}\b/g) || [])];
 // Replies on the thread ("received and will submit") are not new rejections
-const isRejection = (subject) => /^\s*NLI REJECTED TITLE/i.test(subject);
+const isRejection = (subject) => /^\s*(NLI REJECTED TITLE|TITLE REJECTIONS)\b/i.test(subject);
 
 // Norton Lilly's standard wording; whatever is left over is the rejection reason
 const BOILERPLATE = [
   /\*{2,}[^*]*\*{2,}/g, // **PLEASE ENSURE YOUR AES…**, ***SEND CORRECTION BY NOON…***
-  /good (day|morning|afternoon|evening)[,.!]?/gi,
+  /good (day|morning|afternoon|evening)[-,.!]?/gi,
+  // Grimaldi's wording
+  /in order to expedite the submission process, please note:/gi,
+  /rejections only requiring a change to the dock receipt can be fixed via email\./gi,
+  /please make sure to update all dock receipts to the latest vessel and sailing date\./gi,
+  /all other rejections will require a waybill sent to us\./gi,
+  /for your convenience, a copy of all rejected title\/?s has been attached\./gi,
   /please note the below title\/?s have been rejected\./gi,
   /rejections only require a change on the dock receipt that can be fixed via email\./gi,
   /all other rejections will require an awb\./gi,
