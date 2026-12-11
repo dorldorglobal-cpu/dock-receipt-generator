@@ -232,6 +232,7 @@ async function handle(gmail, id) {
   }
 }
 
+const health = require("./botHealth");
 let running = false;
 async function runTitlePhotoBot() {
   if (running) return;
@@ -249,7 +250,9 @@ async function runTitlePhotoBot() {
         if (r) console.log(`[title-photo] ${r.result}: ${r.subject} — ${r.detail}`);
       } catch (e) { console.warn("[title-photo] failed:", e.message); }
     }
+    health.ok("title-photo");
   } catch (e) {
+    health.fail("title-photo", e);
     console.warn("[title-photo] scan failed:", e.message);
   } finally {
     running = false;
@@ -257,6 +260,7 @@ async function runTitlePhotoBot() {
 }
 
 function startTitlePhotoBot() {
+  health.watch("title-photo", "Title photo bot", 5 * 60 * 1000);
   setTimeout(runTitlePhotoBot, 60 * 1000);
   setInterval(runTitlePhotoBot, 5 * 60 * 1000);
 }

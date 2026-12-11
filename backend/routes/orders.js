@@ -704,6 +704,7 @@ router.put("/:id", async (req, res) => {
     for (const f of NEVER_BLANK) {
       if (f in safeBody && !safeBody[f] && order[f]) delete safeBody[f];
     }
+    delete safeBody.customerNotices; // a stale edit form must not reset what was already emailed
     Object.assign(order, safeBody);
     if (req.body.charges) order.markModified("charges");
 
@@ -803,6 +804,8 @@ router.put("/:id", async (req, res) => {
         await syncInvoiceDueToArrival(order, oldArrival);
       } catch (e) { console.warn("[PUT order] invoice due sync failed:", e.message); }
     }
+
+    if (req.body.status && req.body.status !== oldStatus) require("../utils/customerNotices").notifyStatus(order, oldStatus);
 
     autoLinkExpenses(order); // non-blocking
     // Sync customerName to any invoices on this order
@@ -1032,6 +1035,7 @@ router.post(
         "Draft":       { from: ["New Order","Awaiting Pickup","Picked Up","Delivered","Waiting to Sail","Arrived"], to: "Sailed" },
       };
       const autoStatus = STATUS_FLOW[label];
+      const statusBefore = order.status;
       if (autoStatus && (autoStatus.from.includes(order.status) || autoStatus.from.length === 0)) {
         const prevStatus = order.status;
         order.status = autoStatus.to;
@@ -1075,6 +1079,10 @@ router.post(
       try { fs.unlinkSync(req.file.path); } catch (_) {}
 
       await order.save();
+
+      // Customer emails: only these documents show real progress. A Dock Receipt or
+      // AES can be made before the car moves, so they never email "picked up".
+      if (label === "Dispatch" || label === "Stamped DR") require("../utils/customerNotices").notifyStatus(order, statusBefore);
 
       // Draft BL refreshed the arrival date → the invoice due date follows it
       if (req._oldArrival !== undefined && String(req._oldArrival || "") !== String(order.arrivalDate || "")) {

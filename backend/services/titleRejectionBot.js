@@ -206,6 +206,7 @@ async function handle(gmail, id, poaFiles) {
   }
 }
 
+const health = require("./botHealth");
 let running = false;
 async function runTitleRejectionBot() {
   if (running) return;
@@ -216,7 +217,7 @@ async function runTitleRejectionBot() {
     const ids = (list.data.messages || []).map((m) => m.id);
     const known = new Set((await TitleRejection.find({ gmailId: { $in: ids } }).select("gmailId").lean()).map((r) => r.gmailId));
     const fresh = ids.filter((id) => !known.has(id));
-    if (!fresh.length) return;
+    if (!fresh.length) return health.ok("title-rejection");
     const poaFiles = await listPoas();
     for (const id of fresh) {
       try {
@@ -224,7 +225,9 @@ async function runTitleRejectionBot() {
         if (r) console.log(`[title-rejection] ${r.result}: ${r.subject} — ${r.detail}`);
       } catch (e) { console.warn("[title-rejection] failed:", e.message); }
     }
+    health.ok("title-rejection");
   } catch (e) {
+    health.fail("title-rejection", e);
     console.warn("[title-rejection] scan failed:", e.message);
   } finally {
     running = false;
@@ -232,6 +235,7 @@ async function runTitleRejectionBot() {
 }
 
 function startTitleRejectionBot() {
+  health.watch("title-rejection", "Title rejection bot", 5 * 60 * 1000);
   setTimeout(runTitleRejectionBot, 2 * 60 * 1000);
   setInterval(runTitleRejectionBot, 5 * 60 * 1000);
 }

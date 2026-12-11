@@ -759,7 +759,8 @@ router.delete("/:id/payments/:pid", async (req, res) => {
 });
 
 // ── Shared: generate invoice PDF → Buffer ─────────────────────────────────────
-async function generateInvoicePdf(inv, order) {
+// opts.showBalance (overdue reminders): after part payments, show what's still owed
+async function generateInvoicePdf(inv, order, opts = {}) {
     const bookingNumber = order?.bookingNumber || "";
 
     // ── Sanitize text — replace unicode arrows/dashes PDFKit can't render ──
@@ -1016,11 +1017,23 @@ async function generateInvoicePdf(inv, order) {
     const TOT_W = 220;
     const TOT_H = 36;
     const TOT_X = ML + W - TOT_W;
+    const paid = opts.showBalance
+      ? (inv.payments || []).reduce((s, p) => s + Number(p.amount || 0), 0) : 0;
+    if (paid > 0) {
+      for (const [label, value] of [["Invoice total", fmt(inv.total)], ["Payments received", `-${fmt(paid)}`]]) {
+        doc.fill(muted).font("Helvetica").fontSize(9)
+           .text(label, TOT_X + 14, y, { lineBreak: false });
+        doc.fill(dark).font("Helvetica-Bold").fontSize(9)
+           .text(value, TOT_X, y, { align: "right", width: TOT_W - 14, lineBreak: false });
+        y += 15;
+      }
+      y += 3;
+    }
     doc.rect(TOT_X, y, TOT_W, TOT_H).fill(navy);
     doc.fill("rgba(255,255,255,0.6)").font("Helvetica-Bold").fontSize(8)
-       .text("TOTAL DUE", TOT_X + 14, y + 8, { lineBreak: false });
+       .text(paid > 0 ? "BALANCE DUE" : "TOTAL DUE", TOT_X + 14, y + 8, { lineBreak: false });
     doc.fill(white).font("Helvetica-Bold").fontSize(18)
-       .text(fmt(inv.total), TOT_X, y + 7,
+       .text(fmt(paid > 0 ? Math.max(0, inv.total - paid) : inv.total), TOT_X, y + 7,
              { align: "right", width: TOT_W - 14, lineBreak: false });
     y += TOT_H + 16;
 

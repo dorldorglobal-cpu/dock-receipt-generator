@@ -65,10 +65,20 @@ function isSameCalendarDay(a, b) {
 // ── Email content per stage ───────────────────────────────────────────────────
 const fmt$ = (n) => `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+// Part payments leave an invoice "sent", so reminders quote what's left, not the total
+function amountsOf(inv) {
+  const cents = (n) => Math.round(Number(n || 0) * 100);
+  const paid = (inv.payments || []).reduce((s, p) => s + cents(p.amount), 0);
+  return { paid: paid / 100, owed: Math.max(0, cents(inv.total) - paid) / 100 };
+}
+
 function emailContent(inv, stage, daysSince) {
   const ref = inv.orderRef ? ` (Order #${inv.orderRef})` : "";
   const vehicle = inv.vehicle ? ` for your ${inv.vehicle}${inv.vin ? ` (VIN: ${inv.vin})` : ""}` : "";
-  const amount = fmt$(inv.total);
+  const { paid, owed } = amountsOf(inv);
+  const amount = paid > 0
+    ? `${fmt$(inv.total)}, with a remaining balance of ${fmt$(owed)} after ${fmt$(paid)} received,`
+    : fmt$(inv.total);
 
   if (stage === 1) {
     return {
@@ -108,7 +118,7 @@ async function sendReminderEmail(inv, stage, daysSince, toEmail) {
   try {
     const { generateInvoicePdf } = require("../routes/invoices");
     const order = inv.orderId ? await Order.findById(inv.orderId).lean() : null;
-    const pdfBuffer = await generateInvoicePdf(inv, order);
+    const pdfBuffer = await generateInvoicePdf(inv, order, { showBalance: true });
     pdfBase64 = pdfBuffer.toString("base64");
   } catch (err) {
     console.warn(`[invoice-reminders] Could not generate PDF for ${inv.invoiceNumber}:`, err.message);
@@ -166,7 +176,7 @@ async function sendReminderEmail(inv, stage, daysSince, toEmail) {
 // single click, not the daily batch.
 async function runInvoiceReminders({ dryRun = false, invoiceId = null, force = false } = {}) {
   const today = new Date();
-  const summary = { sent: 0, skippedNoEmail: 0, skippedExcluded: 0, skippedNoAnchor: 0, skippedNotDue: 0, errors: [], details: [] };
+  const summary = { sent: 0, skippedNoEmail: 0, skippedExcluded: 0, skippedNoAnchor: 0, skippedNotDue: 0, skippedNothingOwed: 0, errors: [], details: [] };
 
   const query = { status: "sent" };
   if (invoiceId) query._id = invoiceId;
@@ -174,6 +184,8 @@ async function runInvoiceReminders({ dryRun = false, invoiceId = null, force = f
 
   for (const inv of invoices) {
     if (isExcludedCustomer(inv.customerName)) { summary.skippedExcluded++; continue; }
+
+    if (amountsOf(inv).owed <= 0) { summary.skippedNothingOwed++; continue; }
 
     // Only bother fetching the linked order if the invoice itself is
     // missing something we might need from it.
@@ -268,11 +280,14 @@ function msUntil9amEastern() {
 function startInvoiceReminderScheduler() {
   const delay = msUntil9amEastern();
   console.log(`[invoice-reminders] Scheduled — first run in ${Math.round(delay / 60000)} min (9 AM Eastern)`);
+  const health = require("./botHealth");
+  health.watch("invoice-reminders", "Invoice reminders", 24 * 60 * 60 * 1000);
+  const run = () => runInvoiceReminders()
+    .then(s => s.errors.length && !s.sent ? health.fail("invoice-reminders", s.errors[0].error) : health.ok("invoice-reminders"))
+    .catch(e => { health.fail("invoice-reminders", e); console.error("[invoice-reminders] Run failed:", e.message); });
   setTimeout(() => {
-    runInvoiceReminders().catch(e => console.error("[invoice-reminders] Run failed:", e.message));
-    setInterval(() => {
-      runInvoiceReminders().catch(e => console.error("[invoice-reminders] Run failed:", e.message));
-    }, 24 * 60 * 60 * 1000);
+    run();
+    setInterval(run, 24 * 60 * 60 * 1000);
   }, delay);
 }
 

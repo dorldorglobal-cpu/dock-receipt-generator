@@ -78,15 +78,18 @@ async function fileSheet(accepted, received) {
     try { fs.unlinkSync(tmp); } catch {}
   }
 
+  const statusBefore = order.status;
   if (order.status === "New Order") {
     order.status = "Awaiting Pickup";
     addTimeline(order, "Status Changed", `Auto-updated from "New Order" to "Awaiting Pickup" on Dispatch upload.`);
   }
   await order.save();
+  require("../utils/customerNotices").notifyStatus(order, statusBefore);
   console.log(`[Dispatch sheets] Filed ${accepted.ref} (${accepted.carrier})`);
   return true;
 }
 
+const health = require("./botHealth");
 const finished = new Set(); // message ids with nothing left to do
 let running = false;
 let refused = false;
@@ -116,7 +119,9 @@ async function runDispatchSheets() {
         } else console.error(`[Dispatch sheets] message ${id}: ${e.message}`);
       }
     }
+    health.ok("dispatch");
   } catch (e) {
+    health.fail("dispatch", e);
     console.error("[Dispatch sheets]", e.message);
   } finally {
     running = false;
@@ -125,6 +130,7 @@ async function runDispatchSheets() {
 
 function startDispatchSheets() {
   console.log("[Dispatch sheets] Started — checking every 5 minutes");
+  health.watch("dispatch", "Dispatch sheets", 5 * 60 * 1000);
   runDispatchSheets();
   setInterval(runDispatchSheets, 5 * 60 * 1000);
 }

@@ -422,6 +422,7 @@ async function collectPins(gmail) {
   }
 }
 
+const health = require("./botHealth");
 let running = false;
 async function runPickupBot() {
   if (running) return;
@@ -444,7 +445,9 @@ async function runPickupBot() {
     await collectPins(gmail);
     await attachMissingReceipts();
     await sendDigest(new Date(START));
+    health.ok("pickup");
   } catch (e) {
+    health.fail("pickup", e);
     console.error("[Pickup Bot]", e.message);
   } finally {
     running = false;
@@ -453,6 +456,7 @@ async function runPickupBot() {
 
 function startPickupBot() {
   console.log("[Pickup Bot] Started — checking every 5 minutes");
+  health.watch("pickup", "Pickup bot", 5 * 60 * 1000);
   runPickupBot();
   setInterval(runPickupBot, 5 * 60 * 1000);
 }

@@ -203,6 +203,13 @@ const orderSchema = new mongoose.Schema(
       default: "New Order",
     },
 
+    // When each automatic customer email went out (utils/customerNotices.js)
+    customerNotices: {
+      scheduledAt: Date,
+      pickedUpAt:  Date,
+      deliveredAt: Date,
+    },
+
     voyageFolderId: String,
     voyageFolderName: String,
 

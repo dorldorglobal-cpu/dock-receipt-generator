@@ -73,6 +73,9 @@ async function upsertConsignee(load) {
   }
 }
 
+const sendDraftToCustomers = (loadId) => require("../utils/customerNotices").draftNotice(loadId)
+  .catch(e => console.warn("[ContainerLoad] draft to customers:", e.message));
+
 // GET /api/container-loads/config — POL warehouse list for the new-load form
 router.get("/config", (_req, res) => {
   res.json({
@@ -217,6 +220,7 @@ router.patch("/:id", express.json(), async (req, res) => {
     const load = await ContainerLoad.findById(req.params.id);
     if (!load) return res.status(404).json({ error: "Not found" });
 
+    const hadBooking = !!load.bookingNumber;
     const polChanged = req.body.pol !== undefined && req.body.pol !== load.pol;
     for (const f of fields) {
       if (req.body[f] !== undefined) load[f] = req.body[f];
@@ -253,6 +257,9 @@ router.patch("/:id", express.json(), async (req, res) => {
         await Order.updateMany({ _id: { $in: load.orderIds } }, { $set: orderFields });
       }
     }
+
+    // Booking just came in and the Draft BL is already here → send it to the customers
+    if (!hadBooking && load.bookingNumber) sendDraftToCustomers(load._id);
 
     const populated = await ContainerLoad.findById(load._id).populate("orderIds").lean();
     res.json(populated);
@@ -338,7 +345,7 @@ router.post("/:id/send-email", express.json(), async (req, res) => {
           const buf = fs.readFileSync(tmpPath);
           fs.unlinkSync(tmpPath);
           const filename = receipt.originalName || `BuyerReceipt-${order.refNumber}.pdf`;
-          attachments.push({ filename, content: buf.toString("base64") });
+          attachments.push({ orderId: order._id, filename, content: buf.toString("base64") });
         } catch (err) {
           console.warn(`[send-email] Could not attach buyer receipt for order ${order.refNumber}:`, err.message);
         }
@@ -395,7 +402,18 @@ router.post("/:id/send-email", express.json(), async (req, res) => {
     if (cc !== undefined) load.loaderCc = cc;
     await load.save();
 
-    res.json({ success: true, attachments: attachments.map(a => a.filename) });
+    // The customers get the same email. The loader already has it, so a problem
+    // here is reported, not treated as a failed send.
+    let customers = null;
+    try {
+      const loadOrders = await Order.find({ _id: { $in: load.orderIds } }).lean();
+      customers = await require("../utils/customerNotices").loaderCopy(load.toObject(), loadOrders, body, attachments);
+    } catch (e) {
+      console.warn("[ContainerLoad] customer copy:", e.message);
+      customers = { sent: [], failed: [e.message], noEmail: [] };
+    }
+
+    res.json({ success: true, attachments: attachments.map(a => a.filename), customers });
   } catch (e) {
     console.error("[ContainerLoad] send-email error:", e.message);
     res.status(500).json({ error: e.message });
@@ -1264,6 +1282,7 @@ router.post("/:id/upload", upload.single("file"), async (req, res) => {
 
     await load.save();
     await syncLoadOrders(load).catch(e => console.warn("[ContainerLoad] status sync:", e.message));
+    if (label === "Draft BL") sendDraftToCustomers(load._id);
 
     const populated = await ContainerLoad.findById(load._id).populate("orderIds").lean();
     res.json({ ...populated, parsed });

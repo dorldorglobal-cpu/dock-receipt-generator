@@ -8,6 +8,8 @@ const containerLoadSchema = new mongoose.Schema({
   pol:           { type: String, default: "" },
   pod:           { type: String, default: "" },
   loaderEmail:   { type: String, default: "" },
+  // The Draft BL last emailed to the customers (utils/customerNotices.js)
+  customerDraft: { fileId: String, sentAt: Date },
   loaderCc:      { type: String, default: "" },
   bookingNumber: { type: String, default: "" },
   containerNumber: { type: String, default: "" },

@@ -1490,12 +1490,15 @@ mongoose
       // RELEASE_WATCH=off disables it without a code change.
       if (process.env.GMAIL_READ_REFRESH_TOKEN && process.env.RELEASE_WATCH !== "off") {
         const { scanReleases } = require("./utils/releaseWatch");
+        const health = require("./services/botHealth");
+        health.watch("releases", "Release watcher", 15 * 60 * 1000);
         const runReleaseScan = () => scanReleases({ days: 2 })
           .then(rs => {
+            health.ok("releases");
             const done = rs.filter(r => r.result === "forwarded" || /already forwarded/.test(r.result || ""));
             if (done.length) console.log(`[releases] ${done.map(r => `#${r.orderRef} ${r.result}`).join(" | ")}`);
           })
-          .catch(e => console.warn("[releases] scan failed:", e.message));
+          .catch(e => { health.fail("releases", e); console.warn("[releases] scan failed:", e.message); });
         setTimeout(runReleaseScan, 60 * 1000);
         setInterval(runReleaseScan, 15 * 60 * 1000);
       }
@@ -1504,12 +1507,15 @@ mongoose
       // loads waiting for approval. Every 15 min. LOAD_WATCH=off disables it.
       if (process.env.GMAIL_READ_REFRESH_TOKEN && process.env.LOAD_WATCH !== "off") {
         const { scanLoadEmails } = require("./utils/ghanaLoadWatch");
+        const health = require("./services/botHealth");
+        health.watch("ghana-loads", "Container load watcher", 15 * 60 * 1000);
         const runLoadScan = () => scanLoadEmails({ days: 3 })
           .then(rs => {
+            health.ok("ghana-loads");
             const news = rs.filter(r => ["created", "changed"].includes(r.result));
             if (news.length) console.log(`[ghana-loads] ${news.map(r => `${r.loadName} ${r.result}`).join(" | ")}`);
           })
-          .catch(e => console.warn("[ghana-loads] scan failed:", e.message));
+          .catch(e => { health.fail("ghana-loads", e); console.warn("[ghana-loads] scan failed:", e.message); });
         setTimeout(runLoadScan, 90 * 1000);
         setInterval(runLoadScan, 15 * 60 * 1000);
       }
@@ -1521,6 +1527,9 @@ mongoose
       // ── Overdue invoice reminder emails (arrival-date based escalation) ──
       const { startInvoiceReminderScheduler } = require("./services/invoiceReminders");
       startInvoiceReminderScheduler();
+
+      // ── Email the office when any of the jobs above stops working (live server only) ──
+      require("./services/botHealth").startBotHealth();
     });
   })
   .catch((err) => {

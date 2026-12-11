@@ -82,6 +82,8 @@ async function findOrderForSrn(srn) {
   return order;
 }
 
+const health = require("./botHealth");
+
 async function pollAesEmails() {
   try {
     const q = `"Shipment Reference Number" (subject:AES OR subject:AESDirect OR subject:ITN OR "AES ITN") newer_than:21d`;
@@ -130,8 +132,10 @@ async function pollAesEmails() {
     }
 
     console.log(`[aesEmailPoller] scanned ${messages.length} · matched ${matched} · ITNs captured ${captured}`);
+    health.ok("aes-email");
     return { scanned: messages.length, matched, captured };
   } catch (err) {
+    health.fail("aes-email", err);
     if (err.code === 401 || /invalid_grant/i.test(err.message || "")) {
       console.error("[aesEmailPoller] Gmail auth failed — refresh GMAIL_OAUTH_REFRESH_TOKEN");
     } else {
@@ -143,6 +147,7 @@ async function pollAesEmails() {
 
 function startAesEmailPoller() {
   console.log("[aesEmailPoller] starting (every 10 min)");
+  health.watch("aes-email", "AES ITN email reader", INTERVAL_MS);
   pollAesEmails().catch((e) => console.error("[aesEmailPoller] first run:", e.message));
   setInterval(() => pollAesEmails().catch((e) => console.error("[aesEmailPoller]", e.message)), INTERVAL_MS);
 }

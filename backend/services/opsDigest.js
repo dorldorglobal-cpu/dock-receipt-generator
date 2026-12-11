@@ -12,6 +12,7 @@ const { parseDay } = require("../utils/invoiceDue");
 const { flaggedOpenBills } = require("../utils/billChecks");
 const { isExcludedCustomer } = require("./invoiceReminders");
 
+const health = require("./botHealth");
 const DAY = 86400000;
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const fmt$ = (n) => "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -216,11 +217,13 @@ function startOpsDigestScheduler(mailer) {
     let ms = msUntil8amEastern();
     if (ms < 60000) ms += DAY; // timer fired a hair early — don't send twice
     setTimeout(async () => {
-      try { await sendDigest(mailer); } catch (e) { console.warn("[ops-digest] Failed:", e.message); }
+      try { await sendDigest(mailer); health.ok("ops-digest"); }
+      catch (e) { health.fail("ops-digest", e); console.warn("[ops-digest] Failed:", e.message); }
       aim();
     }, ms);
     return ms;
   };
+  health.watch("ops-digest", "Morning ops email", DAY);
   console.log(`[ops-digest] Scheduled — first run in ${Math.round(aim() / 60000)} min (8 AM Eastern)`);
 }
 

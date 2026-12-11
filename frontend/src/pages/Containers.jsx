@@ -772,8 +772,13 @@ export default function Containers() {
         method:"POST", headers:{"Content-Type":"application/json"},
         body: JSON.stringify({ to, cc, subject, body }),
       });
-      if (!res.ok) { const d=await res.json(); throw new Error(d.error||"Failed"); }
-      flash("✅ Email sent to "+to);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error||"Failed");
+      const c = data.customers;
+      flash("✅ Email sent to "+to
+        + (c?.sent.length ? ` · copy sent to ${c.sent.join(", ")}` : "")
+        + (c?.failed.length ? " · ⚠️ customer copy failed" : "")
+        + (c?.noEmail.length ? ` · ⚠️ no customer email on ${c.noEmail.join(", ")}` : ""));
       setEmailModal(null);
       refresh();
     } catch(e) { flash("❌ "+e.message); }

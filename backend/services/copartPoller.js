@@ -11,6 +11,7 @@ const os            = require("os");
 const path          = require("path");
 const Order         = require("../models/Order");
 const EmailOrder    = require("../models/EmailOrder");
+const health        = require("./botHealth");
 const { parseBuyerReceipt } = require("../utils/parseOrderDocs");
 const { decodeVin } = require("../utils/vinDecode");
 const { podToShippingLine } = require("../utils/warehouses");
@@ -253,7 +254,9 @@ async function pollCopart() {
         await EmailOrder.create({ gmailMessageId: msg.id, status: "no-pdf", bodyText });
       }
     }
+    health.ok("copart");
   } catch (err) {
+    health.fail("copart", err);
     if (err.code === 401 || (err.message || "").includes("invalid_grant")) {
       console.error("[Copart Poller] Gmail auth error — token may need Gmail scope. Visit /api/gmail-auth to re-authorize.");
     } else {
@@ -280,6 +283,7 @@ async function dropLegacyUniqueIndex() {
 // ── Start polling every 5 minutes ────────────────────────────────────────────
 function startPoller() {
   console.log("[Copart Poller] Started — checking Gmail every 5 minutes");
+  health.watch("copart", "Copart email poller", 5 * 60 * 1000);
   pollCopart(); // run immediately on start (drops legacy index on first run)
   setInterval(pollCopart, 5 * 60 * 1000);
 }
