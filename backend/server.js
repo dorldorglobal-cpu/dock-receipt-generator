@@ -1514,6 +1514,17 @@ mongoose
             health.ok("ghana-loads");
             const news = rs.filter(r => ["created", "changed"].includes(r.result));
             if (news.length) console.log(`[ghana-loads] ${news.map(r => `${r.loadName} ${r.result}`).join(" | ")}`);
+            // New draft → tell the office right away so the loader email gets sent
+            const { sendEmail } = require("./utils/sendEmail");
+            for (const r of rs.filter(r => r.result === "created")) {
+              sendEmail({
+                to: process.env.ALERT_EMAIL || process.env.GMAIL_USER,
+                subject: `SEND LOAD LIST – ${r.loadName}`,
+                body: `The Ghana office sent a load list ("${r.subject}"). The bot built a draft load: ${r.loadName}.\n\n` +
+                  `Cars:\n${(r.added || []).map(a => "  • " + a).join("\n") || "  (none)"}\n\n` +
+                  `Open the Containers page, check the draft, approve it, and send the load list to the loader.`,
+              }).catch(e => console.warn("[ghana-loads] alert email failed:", e.message));
+            }
           })
           .catch(e => { health.fail("ghana-loads", e); console.warn("[ghana-loads] scan failed:", e.message); });
         setTimeout(runLoadScan, 90 * 1000);
