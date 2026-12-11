@@ -584,7 +584,7 @@ const ORDER_LIST_SELECT =
   "lotNumber condition fuelType " +
   "consigneeName consigneeAddress consigneeCity consigneeCountry " +
   "charges holds createdAt updatedAt " +
-  "pin cdListings.listingId cdListings.removedAt cdListing.listingId cdListing.removedAt"; // → needsPost, below
+  "pin postFlagClearedAt cdListings.listingId cdListings.removedAt cdListing.listingId cdListing.removedAt"; // → needsPost, below
 
 router.get("/", async (req, res) => {
   try {
@@ -611,7 +611,7 @@ router.get("/", async (req, res) => {
       // A new order waiting to be posted to Central Dispatch: still New Order, not self dispatch,
       // nothing live on CD. An auction car also needs its PIN first.
       const onCd = (cdListings || []).some(x => !x.removedAt) || (cdListing?.listingId && !cdListing.removedAt);
-      const needsPost = new Date(o.createdAt) >= POST_FLAG_FROM && (o.status || "New Order") === "New Order" && o.dispatchMethod !== "Self Dispatch" && !onCd;
+      const needsPost = !o.postFlagClearedAt && new Date(o.createdAt) >= POST_FLAG_FROM && (o.status || "New Order") === "New Order" && o.dispatchMethod !== "Self Dispatch" && !onCd;
       return { ...rest, needsPost, waitingPin: needsPost && !!o.lotNumber && !pin, revenue, invoicePaid: paidIds.has(String(o._id)),
         loadBooking: (l?.bookingNumber || "").trim(), loadContainer: (l?.containerNumber || "").trim() };
     });
@@ -623,6 +623,16 @@ router.get("/", async (req, res) => {
 });
 
 // GET SINGLE ORDER
+// POST /api/orders/:id/opened — the order page was opened, so its "Post to Central" tag on the list clears
+router.post("/:id/opened", async (req, res) => {
+  try {
+    await Order.updateOne({ _id: req.params.id, postFlagClearedAt: null }, { $set: { postFlagClearedAt: new Date() } }, { timestamps: false });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: "Failed" });
+  }
+});
+
 router.get("/:id", async (req, res) => {
   try {
     const order = await Order.findById(req.params.id);
@@ -712,6 +722,7 @@ router.put("/:id", async (req, res) => {
       if (f in safeBody && !safeBody[f] && order[f]) delete safeBody[f];
     }
     delete safeBody.customerNotices; // a stale edit form must not reset what was already emailed
+    delete safeBody.postFlagClearedAt;
     Object.assign(order, safeBody);
     if (req.body.charges) order.markModified("charges");
 

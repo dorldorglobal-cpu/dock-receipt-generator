@@ -723,6 +723,9 @@ export default function OrderDetails() {
 
     setOrder(data);
     document.title = `${data.refNumber || "Order"} | DOR LDOR GLOBAL OPS`;
+    // Opening a new order is what clears its "Post to Central" tag on the Orders list
+    if (data.status === "New Order" && !data.postFlagClearedAt)
+      fetch(`${API}/api/orders/${id}/opened`, { method: "POST" }).catch(() => {});
     fetchBills(data.refNumber);
     // Check if this order is in a container load
     fetch(`${API}/api/container-loads/by-order/${data._id}`)

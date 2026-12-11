@@ -203,6 +203,9 @@ const orderSchema = new mongoose.Schema(
       default: "New Order",
     },
 
+    // When the order page was first opened: clears the "Post to Central" tag on the Orders list
+    postFlagClearedAt: { type: Date, default: null },
+
     // When each automatic customer email went out (utils/customerNotices.js)
     customerNotices: {
       scheduledAt: Date,
