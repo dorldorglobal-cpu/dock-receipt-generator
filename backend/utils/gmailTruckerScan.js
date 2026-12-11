@@ -17,13 +17,15 @@ const Vendor      = require("../models/Vendor");
 
 function getReadClient() {
   const client = new google.auth.OAuth2(
-    process.env.GMAIL_CLIENT_ID,
-    process.env.GMAIL_CLIENT_SECRET,
+    process.env.GMAIL_CLIENT_ID || process.env.GOOGLE_CLIENT_ID,
+    process.env.GMAIL_CLIENT_SECRET || process.env.GOOGLE_CLIENT_SECRET,
     "https://dock-receipt-backend.onrender.com/oauth2callback"
   );
   client.setCredentials({ refresh_token: process.env.GMAIL_READ_REFRESH_TOKEN });
   return google.gmail({ version: "v1", auth: client });
 }
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Extract first ref-number-looking token from a subject line (5+ digits)
 function extractRef(subject) {
@@ -68,6 +70,7 @@ async function scanSentDRs(gmail, stats) {
 
     for (const { id } of messages) {
       try {
+        await sleep(300);
         const msg = await gmail.users.messages.get({
           userId: "me", id,
           format: "metadata",
@@ -95,6 +98,7 @@ async function scanSentDRs(gmail, stats) {
         stats.errors++;
       }
     }
+    await sleep(2000);
   } while (pageToken && processed < 500);
 }
 
@@ -116,6 +120,7 @@ async function scanInboxBOLs(gmail, stats) {
 
       for (const { id } of messages) {
         try {
+          await sleep(300);
           const msg = await gmail.users.messages.get({
             userId: "me", id,
             format: "metadata",
@@ -143,6 +148,7 @@ async function scanInboxBOLs(gmail, stats) {
           stats.errors++;
         }
       }
+      await sleep(2000);
     } while (pageToken && processed < 300);
   }
 }
