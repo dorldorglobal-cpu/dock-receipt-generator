@@ -1080,9 +1080,11 @@ router.post(
 
       await order.save();
 
-      // Customer emails: only these documents show real progress. A Dock Receipt or
-      // AES can be made before the car moves, so they never email "picked up".
-      if (label === "Dispatch" || label === "Stamped DR") require("../utils/customerNotices").notifyStatus(order, statusBefore);
+      // Customer emails. A DR is usually made once the car is picked up, so it sends
+      // that email even if something else (AES) set the status first; AES alone doesn't.
+      const { notifyStatus } = require("../utils/customerNotices");
+      if (label === "Dispatch" || label === "Stamped DR") notifyStatus(order, statusBefore);
+      if (label === "Dock Receipt" && order.status === "Picked Up") notifyStatus(order, "Awaiting Pickup");
 
       // Draft BL refreshed the arrival date → the invoice due date follows it
       if (req._oldArrival !== undefined && String(req._oldArrival || "") !== String(order.arrivalDate || "")) {

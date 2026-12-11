@@ -24,10 +24,12 @@ const rank = (s) => FLOW.indexOf(s || "New Order");
 /** Which notice an order calls for after a change: "scheduled", "pickedUp", "delivered" or null */
 function stageFor(order, oldStatus) {
   const before = rank(oldStatus); // -1 for Problem / Hold, Canceled
+  // Self dispatch: we don't know when it was dispatched or picked up, only when it's delivered
+  const self = order.dispatchMethod === "Self Dispatch";
   // Waits for the dispatch sheet's dates, which may land after the status does
   if (order.status === "Awaiting Pickup")
-    return order.dispatchPickupDate || order.dispatchDeliveryDate ? "scheduled" : null;
-  if (order.status === "Picked Up" && before < rank("Picked Up")) return "pickedUp";
+    return !self && (order.dispatchPickupDate || order.dispatchDeliveryDate) ? "scheduled" : null;
+  if (order.status === "Picked Up" && before < rank("Picked Up")) return self ? null : "pickedUp";
   if (["Delivered", "Waiting to Sail"].includes(order.status) && before < rank("Delivered")) return "delivered";
   return null;
 }
