@@ -67,7 +67,9 @@ function buildListing(order, opts = {}) {
     name: order.pickupName || order.pickupLocation && String(order.pickupLocation).split(",")[0],
     address: order.pickupAddress, city: order.pickupCity, state: order.pickupState, zip: order.pickupZip,
   });
-  if (order.buyerNumber) pickup.buyerNumber = clean(order.buyerNumber, 70);
+  // CD's "Buyer Reference Number" box, filled the way Eli types it: "706843 pin 9AD6"
+  const buyerRef = [order.buyerNumber, order.pin && `pin ${order.pin}`].filter(Boolean).join(" ");
+  if (buyerRef) pickup.buyerNumber = clean(buyerRef, 70);
 
   const fb = opts.fallbackDelivery;
   const useFallback = !(order.deliveryCity && order.deliveryState && order.deliveryZip) && !!fb;
@@ -97,6 +99,8 @@ function buildListing(order, opts = {}) {
     model: clean(order.model, 50) || null,
     color: clean(order.color, 100) || null,
     lotNumber: clean(order.lotNumber, 50) || null,
+    // Eli also puts the PIN in the License Plate box, where carriers see it on the vehicle
+    licensePlate: order.pin ? clean(`PIN ${order.pin}`, 50) : null,
     isInoperable: inop,
     doesNotRun: inop,
   };
@@ -110,7 +114,7 @@ function buildListing(order, opts = {}) {
   const now = opts.now || new Date();
   const expires = new Date(now.getTime() + 29 * 86400000);
 
-  // Gate details go in the notes only the assigned carrier sees, never in the public fields.
+  // Gate details also go in the notes only the assigned carrier sees.
   const releaseNotes = [
     order.lotNumber && `Lot # ${order.lotNumber}`,
     order.buyerNumber && `Buyer # ${order.buyerNumber}`,
