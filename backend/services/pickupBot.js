@@ -99,6 +99,15 @@ async function parsePdf(pdf) {
   finally { try { fs.unlinkSync(tmp); } catch {} }
 }
 
+const portCountry = (pod) => ({ LAGOS: "NIGERIA", APAPA: "NIGERIA", TEMA: "GHANA" })[pod] || "";
+
+// The receipt's "RX 350" says more than the VIN's "RX"; otherwise the VIN is trusted,
+// since receipt descriptions can come out jammed
+function pickModel(decoded, parsed) {
+  const d = String(decoded || "").toUpperCase(), p = String(parsed || "").trim().toUpperCase();
+  return p && (!d || (p.startsWith(`${d} `) && p.length <= d.length + 8)) ? p : d;
+}
+
 // What the email says, and why it can't be created on its own (empty = safe to create).
 // Two PDFs come with a request: the office's Order Request Form and the buyer receipt.
 async function readRequest(email) {
@@ -129,7 +138,7 @@ async function readRequest(email) {
   // consignee; for a US buyer it's the consignee on the Order Request Form
   const buyer = receiptPdf ? await readBuyerPdf(receiptPdf.data) : { foreign: null };
   const consignee = buyer.foreign
-    ? { consigneeName: buyer.name, consigneeAddress: buyer.address, consigneeCity: buyer.city, consigneeCountry: buyer.country }
+    ? { consigneeName: buyer.name, consigneeAddress: buyer.address, consigneeCity: buyer.city, consigneeCountry: buyer.country || portCountry(pod) }
     : { consigneeName: f.consigneeName || "", consigneeAddress: f.consigneeAddress || "", consigneeCity: f.consigneeCity || "", consigneeCountry: f.consigneeCountry || "" };
   const check = buyer.foreign ? (buyer.sure ? "" : "check the buyer name and address split")
     : buyer.foreign === null ? "couldn't read the buyer's address on the receipt, so the form's name is used"
@@ -144,7 +153,7 @@ async function readRequest(email) {
     lot: r.lotNumber || f.lotNumber || "",
     year: decoded?.year || r.year || "",
     make: decoded?.make || r.make || "",
-    model: decoded?.model || r.model || "",
+    model: pickModel(decoded?.model, r.model),
     color: r.color || "",
     pickupName: r.pickupName || "",
     pickupAddress: r.pickupAddress || "",
@@ -237,7 +246,7 @@ async function readSelfRequest(email, note) {
     lot: r.lotNumber,
     year: decoded?.year || r.year || "",
     make: decoded?.make || r.make || "",
-    model: decoded?.model || r.model || "",
+    model: pickModel(decoded?.model, r.model),
     color: r.color || "",
     pickupName: r.pickupName || "",
     pickupAddress: r.pickupAddress || "",
@@ -252,7 +261,7 @@ async function readSelfRequest(email, note) {
     pod,
     shippingLine,
     // A foreign buyer is the consignee; otherwise the customer's usual one is copied
-    ...(buyer.foreign ? { consigneeName: buyer.name, consigneeAddress: buyer.address, consigneeCity: buyer.city, consigneeCountry: buyer.country } : {}),
+    ...(buyer.foreign ? { consigneeName: buyer.name, consigneeAddress: buyer.address, consigneeCity: buyer.city, consigneeCountry: buyer.country || portCountry(pod) } : {}),
     dispatchMethod: "Post",
     pdfBuffer: pdf.data,
     pdfFilename: pdf.filename,
@@ -357,7 +366,7 @@ async function handleEmail(gmail, id) {
   // A hold when the consignee rule couldn't be applied cleanly
   // Anything else the customer asked for is held up where it gets seen
   const holds = [
-    check && data.requestType !== "Container" && `Check consignee "${data.consigneeName}" — ${check}`,
+    check && data.requestType !== "Container" && `Check consignee "${order.consigneeName || data.consigneeName || ""}" — ${check}`,
     note?.request && `Check customer request: "${note.request}"`,
   ].filter(Boolean).map((text) => ({ holdType: "Custom", note: text, createdAt: new Date() }));
   const push = {

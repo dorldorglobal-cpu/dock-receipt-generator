@@ -7,6 +7,9 @@ const US_END = /[A-Z]{2}\.?\s*\d{5}(-\d{4})?$/;
 const FOREIGN_END = new RegExp(`^,\\s*(.+?)\\s*(${Object.keys(COUNTRIES).join("|")})\\s*([A-Z]{0,3}\\d{0,6})$`);
 const ADDRESS_START = /\d|^(HNO|H\/NO|HOUSE|NO\.|PLOT|P\.?\s?O\.?\b|BOX|D\.?T\.?D|C\/O)/i;
 const unknown = { foreign: null };
+// IAA prints "XX" for every foreign country; "" when the city doesn't say which
+const countryOf = (s) => /ABUJA|LAGOS|IBADAN|KANO|PORT\s?HARCOURT|LUGBE|BENIN CITY|NIGERIA/i.test(s) ? "NIGERIA"
+  : /ACCRA|TEMA|KUMASI|TAKORADI|GHANA/i.test(s) ? "GHANA" : "";
 
 function readBuyer(text) {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -33,10 +36,20 @@ function readBuyer(text) {
     };
   }
 
-  // IAA: "Invoice To:" block; only US addresses are recognised there so far
+  // IAA: "Invoice To:" block. A foreign buyer's last line reads "CBD ABUJA, XX. 234001"
   const to = lines.findIndex((l) => /^Invoice To:/i.test(l));
   if (to >= 0) {
     const block = lines.slice(to + 1, to + 14);
+    // The charges column is mixed into the block; its lines all carry a "$"
+    const stop = lines.findIndex((l, i) => i > to && /^Check #/i.test(l));
+    const own = lines.slice(to + 1, stop > to ? stop : to + 14).filter((l) => !l.includes("$"));
+    const end = own.findIndex((l) => /,\s*XX\.?(\s*[A-Z]{0,3}\d{0,6})?$/.test(l));
+    if (end >= 2) {
+      const city = own[end].replace(/,\s*XX\b.*$/, "").replace(/^CBD\s+/i, "").trim().toUpperCase();
+      const address = own.slice(1, end).join(" ").toUpperCase();
+      const country = countryOf(`${address} ${city}`);
+      return { foreign: true, sure: true, name: own[0].toUpperCase(), address, city, country };
+    }
     if (block.some((l) => /,\s*[A-Z]{2}\.?\s+\d{5}(-\d{4})?$/.test(l))) return { foreign: false };
   }
   return unknown;

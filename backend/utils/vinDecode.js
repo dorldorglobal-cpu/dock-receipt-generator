@@ -15,7 +15,9 @@ async function decodeVin(vin) {
     const year  = String(r.ModelYear || "").trim();
     const make  = String(r.Make || "").trim().toUpperCase();
     // Model + trim/series when vPIC splits them
-    const model = [r.Model, r.Series].filter(Boolean).join(" ").trim().toUpperCase();
+    // A "series" that is really a chassis code ("10 series", "ASU50L/GSU50L/…") is left off
+    const series = /\bseries\b|\/|^[A-Z]{2,4}\d{2}L?$/i.test(r.Series || "") ? "" : r.Series;
+    const model = [r.Model, series].filter(Boolean).join(" ").trim().toUpperCase();
     if (!make && !model) return null;
     return { year, make, model };
   } catch {
