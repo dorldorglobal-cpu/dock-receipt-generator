@@ -1,9 +1,9 @@
-// Plain-text email with optional PDF attachments, sent through the Gmail API.
+// Plain-text or HTML email with optional PDF attachments, sent through the Gmail API.
 const { getGmailAccessToken } = require("./gmail");
 const { b64lines } = require("./mime");
 
-/** attachments: [{ filename, content }] — content is base64 */
-async function sendEmail({ to, subject, body, attachments = [] }) {
+/** attachments: [{ filename, content }] — content is base64; html replaces body */
+async function sendEmail({ to, subject, body, html, attachments = [] }) {
   const boundary = "DDG_MAIL_" + Date.now();
   const lines = [
     `From: Dor Ldor Global <${process.env.GMAIL_USER}>`,
@@ -13,9 +13,9 @@ async function sendEmail({ to, subject, body, attachments = [] }) {
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
     ``,
     `--${boundary}`,
-    `Content-Type: text/plain; charset="UTF-8"`,
-    ``,
-    body,
+    ...(html
+      ? [`Content-Type: text/html; charset="UTF-8"`, `Content-Transfer-Encoding: base64`, ``, b64lines(Buffer.from(html).toString("base64"))]
+      : [`Content-Type: text/plain; charset="UTF-8"`, ``, body]),
     ``,
   ];
   for (const a of attachments) {

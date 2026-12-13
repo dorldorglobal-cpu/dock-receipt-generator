@@ -169,7 +169,7 @@ app.get("/api/digest", async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.post("/api/digest/send", async (req, res) => {
-  try { res.json(await require("./services/opsDigest").sendDigest(mailer)); }
+  try { res.json(await require("./services/opsDigest").sendDigest()); }
   catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.use("/api/pricing", pricingRoutes);
@@ -1533,7 +1533,7 @@ mongoose
 
       // ── Morning ops digest — 8:00 AM Eastern (replaces the old "Undispatched Order(s)" alert;
       // that list is its "Not dispatched" section). See services/opsDigest.js.
-      require("./services/opsDigest").startOpsDigestScheduler(mailer);
+      require("./services/opsDigest").startOpsDigestScheduler();
 
       // ── Overdue invoice reminder emails (arrival-date based escalation) ──
       const { startInvoiceReminderScheduler } = require("./services/invoiceReminders");

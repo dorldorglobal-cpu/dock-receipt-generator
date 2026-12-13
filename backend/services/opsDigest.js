@@ -13,6 +13,7 @@ const { flaggedOpenBills } = require("../utils/billChecks");
 const { isExcludedCustomer } = require("./invoiceReminders");
 
 const health = require("./botHealth");
+const { sendEmail } = require("../utils/sendEmail");
 const DAY = 86400000;
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const fmt$ = (n) => "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -191,10 +192,11 @@ function digestSubject({ date, sections }) {
 
 const appUrl = () => process.env.APP_URL || (process.env.FRONTEND_ORIGIN || "").split(",")[0].trim().replace(/\/$/, "");
 
-async function sendDigest(mailer) {
+// Gmail API, not SMTP: the live server can't reach Gmail's SMTP (ENETUNREACH / timeout)
+async function sendDigest() {
   const d = await buildDigest();
   const to = process.env.ALERT_EMAIL || process.env.GMAIL_USER;
-  await mailer.sendMail({ from: process.env.GMAIL_USER, to, subject: digestSubject(d), html: digestHtml(d, appUrl()) });
+  await sendEmail({ to, subject: digestSubject(d), html: digestHtml(d, appUrl()) });
   const n = d.sections.reduce((s, x) => s + x.rows.length, 0);
   console.log(`[ops-digest] Sent to ${to} — ${n} item(s)`);
   return { sent: true, to, items: n };
@@ -212,12 +214,12 @@ function msUntil8amEastern() {
   return next - now;
 }
 
-function startOpsDigestScheduler(mailer) {
+function startOpsDigestScheduler() {
   const aim = () => {
     let ms = msUntil8amEastern();
     if (ms < 60000) ms += DAY; // timer fired a hair early — don't send twice
     setTimeout(async () => {
-      try { await sendDigest(mailer); health.ok("ops-digest"); }
+      try { await sendDigest(); health.ok("ops-digest"); }
       catch (e) { health.fail("ops-digest", e); console.warn("[ops-digest] Failed:", e.message); }
       aim();
     }, ms);
