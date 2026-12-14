@@ -6,6 +6,7 @@ const { readNote } = require("./selfPickup");
 const CUSTOMER_SENDERS = {
   "silentzone85@gmail.com": "NUSAIB AUTOMOBILE VENTURES", // Umar Muhammad
   "jim.oladayo@gmail.com": "Success energy autos", // Oladayo Jimoh, IAA pickups
+  "nuraty@gmail.com": "NURUDEEN TUNDE YAHAYA",
 };
 
 // What they wrote this time, without the earlier messages quoted under a reply
