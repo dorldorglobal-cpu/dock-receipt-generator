@@ -352,6 +352,25 @@ router.get("/to-pay", async (req, res) => {
   }
 });
 
+// ── GET /api/expenses/to-pay/available — unpaid ACL / loader bills not on the list yet ─
+// Lets Eli add one by hand before the customer has paid (the list adds them automatically after).
+router.get("/to-pay/available", async (req, res) => {
+  try {
+    const bills = await Expense.find({
+      status: { $in: ["unpaid", "partial"] }, toPay: { $ne: true },
+      category: { $in: ["Ocean Freight", "Loaders & Warehouses"] },
+    }).select("_id vendor amount paidAmount status orderRef orderId date invoiceNumber category").lean();
+    const { paysAfterCustomer } = require("../utils/vendorsToPay");
+    res.json(bills.filter(paysAfterCustomer).sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)).map(b => ({
+      _id: b._id, vendor: b.vendor, orderRef: b.orderRef || "", invoiceNumber: b.invoiceNumber || "",
+      category: b.category, date: b.date,
+      owed: b.status === "partial" ? Math.max(b.amount - (b.paidAmount || 0), 0) : b.amount,
+    })));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ── GET /api/expenses/checks — every unpaid bill with a warning (utils/billChecks.js) ─
 router.get("/checks", async (req, res) => {
   try {

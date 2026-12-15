@@ -58,6 +58,28 @@ export default function TruckersToPay({ onClose, onPaid }) {
   };
   useEffect(() => { load(); }, []);
 
+  // Add an ACL / loader bill to the list by hand (otherwise it's added once the customer pays)
+  const [addOpen, setAddOpen] = useState(false);
+  const [avail, setAvail]     = useState([]);
+  const [addQ, setAddQ]       = useState("");
+  const openAdd = async () => {
+    const next = !addOpen;
+    setAddOpen(next);
+    if (!next) return;
+    try { const d = await (await fetch(`${API}/api/expenses/to-pay/available`)).json(); setAvail(Array.isArray(d) ? d : []); }
+    catch { setAvail([]); }
+  };
+  const addBill = async (b) => {
+    try {
+      const r = await fetch(`${API}/api/expenses/to-pay`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [b._id], toPay: true }),
+      });
+      if (!r.ok) throw new Error("Failed");
+      setAvail(a => a.filter(x => x._id !== b._id));
+      await load();
+    } catch (e) { setMsg("❌ Couldn't add that bill: " + e.message); }
+  };
+
   useEffect(() => {
     const h = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", h);
@@ -217,8 +239,27 @@ export default function TruckersToPay({ onClose, onPaid }) {
             style={{ ...inp, cursor: pickedRows.length ? "pointer" : "not-allowed", fontWeight: 600, opacity: pickedRows.length ? 1 : 0.5 }}>
             🖨 Print{pickedRows.length ? ` ${pickedRows.length} ticked` : ""}
           </button>
+          <button onClick={openAdd} title="Put an unpaid ACL or loader bill on this list now, before the customer pays"
+            style={{ ...inp, cursor: "pointer", fontWeight: 600 }}>➕ Add ACL bill</button>
           <button onClick={onClose} style={{ background: "none", border: "none", color: "var(--text-secondary)", fontSize: 20, cursor: "pointer" }}>✕</button>
         </div>
+
+        {addOpen && (
+          <div style={{ padding: "10px 22px", borderBottom: "1px solid var(--border)", background: "var(--bg-elevated)" }}>
+            <input value={addQ} onChange={e => setAddQ(e.target.value)} placeholder="Search order #, vendor, invoice #…" style={{ ...inp, width: 260, marginBottom: 6 }} />
+            <div style={{ maxHeight: 180, overflowY: "auto" }}>
+              {avail.filter(b => !addQ.trim() || [b.vendor, b.orderRef, b.invoiceNumber].some(v => (v || "").toLowerCase().includes(addQ.trim().toLowerCase()))).map(b => (
+                <div key={b._id} onClick={() => addBill(b)} style={{ display: "flex", gap: 12, padding: "5px 6px", cursor: "pointer", fontSize: 13, borderTop: "1px solid var(--border-muted)" }}>
+                  <strong style={{ minWidth: 70 }}>{b.orderRef || "—"}</strong>
+                  <span style={{ flex: 1 }}>{b.vendor} <span style={{ color: "var(--text-muted)", fontSize: 11 }}>{b.category}{b.invoiceNumber ? ` · ${b.invoiceNumber}` : ""}</span></span>
+                  <span style={{ fontWeight: 600 }}>{fmt$(b.owed)}</span>
+                  <span style={{ color: "#059669", fontWeight: 600 }}>+ add</span>
+                </div>
+              ))}
+              {!avail.length && <div style={{ fontSize: 12, color: "var(--text-muted)" }}>No other unpaid ACL or loader bills.</div>}
+            </div>
+          </div>
+        )}
 
         {/* List */}
         <div style={{ overflowY: "auto", padding: "8px 22px 16px", flex: 1 }}>
