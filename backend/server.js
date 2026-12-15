@@ -354,7 +354,7 @@ if (process.env.RENDER && process.env.TITLE_PHOTO_BOT !== "off" && process.env.G
 }
 
 // ── Stamped DR bot: truckers' stamped dock receipts → filed on the order + trucker bill made (live server only) ──
-if (process.env.RENDER && process.env.STAMPED_DR_BOT !== "off" && process.env.GMAIL_READ_REFRESH_TOKEN) {
+if (process.env.RENDER && process.env.STAMPED_DR_BOT === "on" && process.env.GMAIL_READ_REFRESH_TOKEN) {
   require("./services/stampedDrBot").startStampedDrBot();
 }
 
