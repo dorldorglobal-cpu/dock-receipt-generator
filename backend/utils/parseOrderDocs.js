@@ -1311,7 +1311,7 @@ async function parseBuyerReceipt(filePath) {
 
   const junkLinePat = /INSURANCE|SOLD THROUGH|COPART|IAAI/i;
   // Street suffix words that Copart PDFs sometimes wrap onto the next line
-  const streetSuffixPat = /^(ROAD|RD|DRIVE|DR|AVENUE|AVE|BOULEVARD|BLVD|STREET|ST|LANE|LN|WAY|HIGHWAY|HWY|COURT|CT|CIRCLE|CIR|PLACE|PL|TRAIL|TERRACE|TER)\s*$/i;
+  const streetSuffixPat = /^(ROAD|RD|DRIVE|DR|AVENUE|AVE|BOULEVARD|BLVD|STREET|ST|LANE|LN|WAY|HIGHWAY|HWY|COURT|CT|CIRCLE|CIR|PLACE|PL|TRAIL|TERRACE|TER|PIKE|PKWY|PARKWAY)\s*$/i;
 
   // US street suffix — required to distinguish US addresses from foreign ones.
   // Foreign customer addresses (e.g. "100 KWAKWACI KANOKANO") have no standard suffix.
@@ -1355,10 +1355,22 @@ async function parseBuyerReceipt(filePath) {
 
   // A street wrapped before its suffix ("8418 SOUTHWESTERN" / "BLVD.") is made one line
   // again. The emptied line stays so the line numbers above don't move.
+  // A sublot's address is flagged with asterisks ("** 3398 SOUTH BLACK"), and its ZIP can
+  // wrap onto the next line after a glued city+state ("WILLIAMSTOWNNJ" / "08094").
+  for (let i = 0; i < lines.length; i++) {
+    lines[i] = lines[i].replace(/^\*+\s*/, "");
+    if (i + 1 < lines.length && /^\d{5}$/.test(lines[i + 1].trim()) &&
+        new RegExp(`^[,\\s]*[A-Z]{3,}(${STATE_CODES_RX})$`, "i").test(lines[i].trim()) && parseConcatCSZ(lines[i].trim().replace(/^[,\s]+/, "") + lines[i + 1].trim())) {
+      lines[i] = lines[i].trim() + lines[i + 1].trim();
+      lines[i + 1] = "";
+    }
+  }
   for (let i = 0; i + 1 < lines.length; i++) {
-    const suffix = lines[i + 1].replace(/\.$/, "").trim();
+    // The suffix may come with one more word of the street name ("HORSE PIKE")
+    const next = lines[i + 1].replace(/\.$/, "").trim();
+    const suffix = next.replace(/^[A-Z]+\s+(?=\S+$)/i, "");
     if (/^\d{1,5}[A-Z]?\s+[A-Z]/i.test(lines[i]) && !US_STREET_SUFFIX_RX.test(lines[i]) && streetSuffixPat.test(suffix)) {
-      lines[i] = `${lines[i]} ${suffix}`;
+      lines[i] = `${lines[i]} ${next}`;
       lines[i + 1] = "";
     }
   }
