@@ -3238,6 +3238,21 @@ export default function Expenses() {
                             🔗 Assign
                           </button>
                         )}
+                        {(exp.status === "unpaid" || exp.status === "partial") && !exp.toPay && /^(Ocean Freight|Loaders & Warehouses)$/.test(exp.category || "") && (
+                          <button onClick={async () => {
+                            try {
+                              const r = await fetch(`${API}/api/expenses/to-pay`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [exp._id], toPay: true }) });
+                              if (!r.ok) throw new Error("Failed");
+                              setExpenses?.(list => list.map(x => x._id === exp._id ? { ...x, toPay: true } : x));
+                              window.alert(`#${exp.orderRef || ""} ${exp.vendor} added to Vendors to Pay (still unpaid).`);
+                            } catch (e) { window.alert("Couldn't add: " + e.message); }
+                          }} title="Put on the Vendors to Pay list without marking it paid" style={{
+                            background: "#7c3aed20", color: "#7c3aed", border: "none", borderRadius: 5,
+                            padding: "4px 10px", fontSize: 11, fontWeight: 600, cursor: "pointer",
+                          }}>
+                            + To Pay
+                          </button>
+                        )}
                         {exp.status === "unpaid" && (
                           <button onClick={() => markPaid(exp)} title="Mark as paid" style={{
                             background: "#34d39920", color: "#34d399", border: "none", borderRadius: 5,
