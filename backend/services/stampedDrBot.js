@@ -229,11 +229,15 @@ async function handle(gmail, id) {
         bill].join("\n"));
     return await done("filed", `${filed.added ? "filed" : "already filed"}; ${bill}`, order.refNumber);
   } catch (e) {
+    // Gmail's per-minute quota (other bots share it): not this email's fault, so try it again next run
+    if (isQuota(e)) { await StampedDrEmail.deleteOne({ _id: record._id }); throw e; }
     await done("error", e.message);
     if (record.attempts >= MAX_ATTEMPTS) await notifyMe(`NEEDS YOU: stamped DR bot failed — ${subject}`, `It failed ${MAX_ATTEMPTS} times: ${e.message}`).catch(() => {});
     throw e;
   }
 }
+
+const isQuota = (e) => e?.code === 429 || /quota|rate.?limit|userRateLimitExceeded/i.test(String(e?.message || ""));
 
 const health = require("./botHealth");
 let running = false;
@@ -241,6 +245,8 @@ async function runStampedDrBot() {
   if (running) return;
   running = true;
   try {
+    // Said out loud (bot-health emails after 3 failed runs) rather than silently doing nothing
+    if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set on the server, so dock receipts can't be read");
     const gmail = readClient();
     const ids = new Set();
     for (const q of queries()) for (const m of (await gmail.users.messages.list({ userId: "me", q, maxResults: 50 })).data.messages || []) ids.add(m.id);
@@ -250,7 +256,10 @@ async function runStampedDrBot() {
       try {
         const r = await handle(gmail, id);
         if (r && r.result !== "none") console.log(`[stamped-dr] ${r.result}: ${r.subject} — ${r.detail}`);
-      } catch (e) { console.warn("[stamped-dr] failed:", e.message); }
+      } catch (e) {
+        console.warn("[stamped-dr] failed:", e.message);
+        if (isQuota(e)) break; // wait for the next run instead of hammering a limited Gmail
+      }
     }
     health.ok("stamped-dr");
   } catch (e) {
