@@ -101,6 +101,8 @@ async function handle(gmail, id) {
         const fileName = `BL_${bl.blNumber || bl.refNumber}_${bl.type === "rated" ? "Rated" : "Draft"}.pdf`;
         const order = await Order.findById(bl.orderId).select("files").lean();
         if ((order.files || []).some((f) => f.originalName === fileName)) continue;
+        // A rated BL (ACL's charges) never goes to the customer: not by type, not if the subject says rated
+        if (bl.type === "rated" || bl.charges != null || /\brated\b/i.test(subject)) bl.noCustomerEmail = true;
         if (bl.type === "rated") bl.createExpense = true; // the separator enters the ACL ocean-freight bill (skips a duplicate)
         todo.push(bl);
       }

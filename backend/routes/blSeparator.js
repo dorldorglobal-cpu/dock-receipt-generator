@@ -394,7 +394,7 @@ async function attachBls(sessionId, bls) {
         }
 
         // Auto-send Draft BL email to customer (non-fatal)
-        if (bl.type === "draft" && order.customerEmail) {
+        if (bl.type === "draft" && !bl.noCustomerEmail && order.customerEmail) {
           try {
             const { downloadDriveFile } = require("../googleDrive");
             const { getGmailAccessToken } = require("../utils/gmail");
