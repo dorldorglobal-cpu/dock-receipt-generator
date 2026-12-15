@@ -353,6 +353,11 @@ if (process.env.RENDER && process.env.TITLE_PHOTO_BOT !== "off" && process.env.G
   require("./services/titlePhotoBot").startTitlePhotoBot();
 }
 
+// ── Stamped DR bot: truckers' stamped dock receipts → filed on the order + trucker bill made (live server only) ──
+if (process.env.RENDER && process.env.STAMPED_DR_BOT !== "off" && process.env.GMAIL_READ_REFRESH_TOKEN && process.env.ANTHROPIC_API_KEY) {
+  require("./services/stampedDrBot").startStampedDrBot();
+}
+
 // ── Missing docs bot: the lines' missing-title lists → email of what's sent vs waiting (live server only) ──
 if (process.env.RENDER && process.env.MISSING_DOCS_BOT !== "off" && process.env.GMAIL_READ_REFRESH_TOKEN) {
   require("./services/missingDocsBot").startMissingDocsBot();
