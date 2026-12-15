@@ -358,6 +358,11 @@ if (process.env.RENDER && process.env.STAMPED_DR_BOT === "on" && process.env.GMA
   require("./services/stampedDrBot").startStampedDrBot();
 }
 
+// ── Draft BL bot: Sallaum/ACL draft BL emails → BL separator files each one on its order + emails the customer (live server only) ──
+if (process.env.RENDER && process.env.DRAFT_BL_BOT !== "off" && process.env.GMAIL_READ_REFRESH_TOKEN) {
+  require("./services/draftBlBot").startDraftBlBot();
+}
+
 // ── Missing docs bot: the lines' missing-title lists → email of what's sent vs waiting (live server only) ──
 if (process.env.RENDER && process.env.MISSING_DOCS_BOT !== "off" && process.env.GMAIL_READ_REFRESH_TOKEN) {
   require("./services/missingDocsBot").startMissingDocsBot();

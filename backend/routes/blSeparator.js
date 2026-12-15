@@ -158,11 +158,8 @@ function parseACL(pageTexts) {
 }
 
 // ── POST /api/bl-separator/parse ──────────────────────────────────────────────
-router.post("/parse", upload.single("pdf"), async (req, res) => {
-  try {
-    if (!req.file) return res.status(400).json({ error: "No PDF uploaded" });
-
-    const buffer = req.file.buffer;
+// Shared with the Draft BL bot (services/draftBlBot.js): read a carrier BL PDF, match each BL to an order
+async function parseBlPdf(buffer) {
     const pageTexts = [];
 
     await pdfParse(buffer, {
@@ -179,7 +176,7 @@ router.post("/parse", upload.single("pdf"), async (req, res) => {
     const isACL = /Grimaldi|S329\d/i.test(allText);
 
     if (!isSallaum && !isACL) {
-      return res.status(400).json({ error: "Could not detect carrier (Sallaum or ACL/Grimaldi)" });
+      throw Object.assign(new Error("Could not detect carrier (Sallaum or ACL/Grimaldi)"), { status: 400 });
     }
 
     let bls = isSallaum ? parseSallaum(pageTexts) : parseACL(pageTexts);
@@ -219,28 +216,29 @@ router.post("/parse", upload.single("pdf"), async (req, res) => {
 
     // Store PDF in temp for the attach call
     const sessionId = crypto.randomUUID();
+    fs.mkdirSync(TEMP_DIR, { recursive: true });
     fs.writeFileSync(path.join(TEMP_DIR, `bl-${sessionId}.pdf`), buffer);
 
-    res.json({ carrier: isSallaum ? "SALLAUM" : "ACL", bls, sessionId });
+    return { carrier: isSallaum ? "SALLAUM" : "ACL", bls, sessionId };
+}
+
+router.post("/parse", upload.single("pdf"), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: "No PDF uploaded" });
+    res.json(await parseBlPdf(req.file.buffer));
   } catch (err) {
     console.error("BL parse error:", err);
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
 // ── POST /api/bl-separator/attach ─────────────────────────────────────────────
 // Splits individual BL PDFs and uploads them to each order's Drive folder.
 // Body: { sessionId, bls: [{ pages:[start,end], orderId, blNumber, refNumber, type, vin, vehicle, charges, createExpense }] }
-router.post("/attach", async (req, res) => {
-  try {
-    const { sessionId, bls } = req.body;
-    if (!sessionId || !Array.isArray(bls)) {
-      return res.status(400).json({ error: "Missing sessionId or bls" });
-    }
-
+async function attachBls(sessionId, bls) {
     const tempPath = path.join(TEMP_DIR, `bl-${sessionId}.pdf`);
     if (!fs.existsSync(tempPath)) {
-      return res.status(400).json({ error: "Session expired — please re-upload the PDF" });
+      throw Object.assign(new Error("Session expired — please re-upload the PDF"), { status: 400 });
     }
 
     const results = [];
@@ -485,10 +483,19 @@ router.post("/attach", async (req, res) => {
     // Clean up temp file
     try { fs.unlinkSync(tempPath); } catch {}
 
-    res.json({ results });
+    return results;
+}
+
+router.post("/attach", async (req, res) => {
+  try {
+    const { sessionId, bls } = req.body;
+    if (!sessionId || !Array.isArray(bls)) {
+      return res.status(400).json({ error: "Missing sessionId or bls" });
+    }
+    res.json({ results: await attachBls(sessionId, bls) });
   } catch (err) {
     console.error("BL attach error:", err);
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -520,3 +527,5 @@ router.post("/download-bl", async (req, res) => {
 });
 
 module.exports = router;
+module.exports.parseBlPdf = parseBlPdf;
+module.exports.attachBls = attachBls;
