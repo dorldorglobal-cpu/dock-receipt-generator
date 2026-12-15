@@ -1,36 +1,59 @@
-// Is this attachment a dock receipt the port terminal has stamped? Claude reads the picture or PDF,
-// because truckers send photos (often as a text message) with nothing in the subject to go by.
-// Needs ANTHROPIC_API_KEY (same key as title OCR).
-const Anthropic = require("@anthropic-ai/sdk");
+// Is this attachment a dock receipt the port terminal has stamped? No paid AI: Google Drive reads the
+// text off the photo or PDF (the same free reader the title photo bot uses) and plain rules decide.
+//
+// A dock receipt always prints "RECEIVED THE ABOVE DESCRIBED GOODS…" and numeric dates (12/22/2026), so
+// those don't count. A terminal's stamp adds things the form never prints: "RECEIVED" on its own line,
+// a date written with a month name (DEC 14 2026), the terminal's name (APS STEVEDORING), "NO TITLE", etc.
+const { Readable } = require("stream");
 
-const MODEL = process.env.STAMPED_DR_MODEL || "claude-sonnet-5-5";
-let _client = null;
-const client = () => (_client ||= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }));
+const MONTH = "(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*";
 
-const PROMPT = `You are checking a document a trucker sent us after delivering a car to a port terminal. Return ONLY a JSON object, no prose:
-
-{
-  "isDockReceipt": false,
-  "stamped": false,
-  "stampText": "",
-  "vin": "",
-  "refNumber": ""
+/** The text on a photo or PDF, read by Google Drive. */
+async function driveText(buffer, mimeType) {
+  const { drive } = require("../googleDrive");
+  let id;
+  try {
+    id = (await drive.files.create({
+      requestBody: { name: "temp stamped dr read", mimeType: "application/vnd.google-apps.document" },
+      media: { mimeType, body: Readable.from(buffer) },
+      ocrLanguage: "en", fields: "id", supportsAllDrives: true,
+    })).data.id;
+    return String((await drive.files.export({ fileId: id, mimeType: "text/plain" }, { responseType: "text" })).data);
+  } finally {
+    if (id) await drive.files.delete({ fileId: id, supportsAllDrives: true })
+      .catch((e) => console.warn("[stamped-dr] couldn't remove the temporary read file:", e.message));
+  }
 }
 
-- isDockReceipt: true if this is a DOCK RECEIPT (a shipping form headed "Dock Receipt" with shipper, consignee, vessel/port and a vehicle description). A bill of lading, dispatch sheet, invoice, auction receipt, title, ACH form or ordinary photo is NOT one.
-- stamped: true if someone at the terminal or port has marked the form after printing: any rubber-stamp or digital stamp impression (RECEIVED, a date or gate stamp, a terminal name, a red "NO TITLE" / "NO BOS" / "ACCEPTED" style stamp), or a clerk's signature or initials receiving the cargo. The form's own printed or typed fields and our logo do not count, and neither do the trucker's own handwritten notes without a stamp. A clean, unmarked dock receipt is stamped=false. If you are not sure, say false.
-- stampText: what the stamp says (e.g. "RECEIVED DEC 14 2026 – BALTIMORE"), or "".
-- vin: the vehicle's VIN as printed on the dock receipt (17 characters if fully visible), or "". Copy it exactly; never guess characters.
-- refNumber: our reference number if printed on the form (a 5-digit order number such as 14639, often next to "Ref" / "Our Ref" / "File No" or in the header), or "".
-- If the file has several pages, judge the dock receipt page(s).`;
+/** Pure part: what the OCR text says. */
+function analyse(text) {
+  const t = String(text || "").toUpperCase().replace(/[ \t]+/g, " ");
+  const formWords = ["BOOKING NUMBER", "CONSIGNEE", "FORWARDING AGENT", "DELIVERY ORDER", "EXPORTER", "PORT OF LOADING", "FOREIGN PORT OF UNLOADING"].filter((w) => t.includes(w)).length;
+  // The heading is big and often split or blurred in photos, so the form's own fields count too
+  const isDockReceipt = (/DOCK\s*RE[CG]E?I?PT/.test(t) && formWords >= 1) || (/\bDOCK\b/.test(t) && /\bRECEIPT\b/.test(t) && formWords >= 2) || formWords >= 4;
 
-function parse(text) {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced ? fenced[1] : text;
-  try { return JSON.parse(candidate); } catch { /* fall through */ }
-  const m = candidate.match(/\{[\s\S]*\}/);
-  if (m) try { return JSON.parse(m[0]); } catch { /* fall through */ }
-  throw new Error("Claude returned invalid JSON");
+  const vins = (t.match(/\b[A-HJ-NPR-Z0-9]{17}\b/g) || []).filter((v) => /[A-Z]/.test(v) && /\d{4}$/.test(v));
+  const vin = vins[0] || "";
+  const refNumber = (t.match(/REFERENCE\s*NO\.?\W{0,40}?\b(\d{5})\b/) || [])[1] || "";
+
+  // The form's own boilerplate and numeric dates are removed before looking for stamp marks
+  const stripped = t.replace(/RECEIVED\s+THE\s+ABOVE[\s\S]{0,260}?INSPECTED\s+AT\s+ANY\s+OF\s+ITS\s+OFFICES\.?/g, " ")
+    .replace(/RECEIVED\s+THE\s+ABOVE/g, " ");
+  const marks = [];
+  const dated = stripped.match(new RegExp(`\\b${MONTH}\\.?\\s*\\d{1,2}\\s*,?\\s*(?:20)?\\d{2}\\b`)); // DEC 14 2026
+  if (dated) marks.push(dated[0].replace(/\s+/g, " "));
+  const received = stripped.match(/\bRECEIVED\b[^\n]{0,40}/);
+  if (received) marks.push(received[0].trim());
+  const terminal = stripped.match(/\b[A-Z&' .-]{2,30}(?:STEVEDORING|TERMINALS?|WAREHOUSE|GATE\s*(?:IN|OUT)|PORT\s+AUTHORITY)\b/);
+  if (terminal) marks.push(terminal[0].trim());
+  // A rubber stamp the form doesn't print itself: NO TITLE (our own typed line is only one occurrence)
+  const noTitleStamp = (stripped.match(/\bNO\s+TITLE\b/g) || []).length >= 2;
+  if (noTitleStamp) marks.push("NO TITLE stamp");
+
+  // A date stamp, RECEIVED or NO TITLE stamp is enough; a bare terminal name needs a second sign
+  const strong = !!dated || !!received || noTitleStamp;
+  const stamped = isDockReceipt && (strong || marks.length >= 2);
+  return { isDockReceipt, stamped, stampText: marks.join(" | ").slice(0, 120), vin, refNumber, text: t };
 }
 
 /**
@@ -38,38 +61,16 @@ function parse(text) {
  * @returns {Promise<{isDockReceipt:boolean, stamped:boolean, stampText:string, vin:string, refNumber:string}>}
  */
 async function readStampedDr({ buffer, mime, name }) {
-  if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set — can't read dock receipts.");
-  const isPdf = /pdf/i.test(`${mime} ${name}`);
-  let block;
-  if (isPdf) {
-    block = { type: "document", source: { type: "base64", media_type: "application/pdf", data: buffer.toString("base64") } };
-  } else {
-    let data = buffer;
-    // iPhone photos are HEIC; everything is shrunk and uprighted, as the title photo bot does
+  let data = buffer, type = mime;
+  if (/pdf/i.test(`${mime} ${name}`)) type = "application/pdf";
+  else {
+    // iPhone photos are HEIC; everything is shrunk and uprighted so Drive will read it
     if (/hei[cf]/i.test(`${mime} ${name}`)) data = Buffer.from(await require("heic-convert")({ buffer: data, format: "JPEG", quality: 0.85 }));
-    data = await require("../services/titlePhotoBot").shrinkPhoto(data);
-    block = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: data.toString("base64") } };
+    try { data = await require("../services/titlePhotoBot").shrinkPhoto(data); type = "image/jpeg"; }
+    catch (e) { console.warn(`[stamped-dr] couldn't resize ${name}:`, e.message); type = /^image\//.test(mime || "") ? mime : "image/jpeg"; }
   }
-  let response;
-  try {
-    response = await client().messages.create({
-      model: MODEL,
-      max_tokens: 1000,
-      messages: [{ role: "user", content: [block, { type: "text", text: PROMPT }] }],
-    });
-  } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) throw new Error("Claude API key is invalid — check ANTHROPIC_API_KEY.");
-    if (err instanceof Anthropic.APIError) throw new Error(`Claude read failed (${err.status}): ${err.message}`);
-    throw err;
-  }
-  const out = parse(response.content.filter((b) => b.type === "text").map((b) => b.text).join("\n"));
-  return {
-    isDockReceipt: out.isDockReceipt === true,
-    stamped: out.stamped === true,
-    stampText: String(out.stampText || "").slice(0, 120),
-    vin: String(out.vin || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
-    refNumber: String(out.refNumber || "").replace(/\D/g, ""),
-  };
+  const { text, ...out } = analyse(await driveText(data, type));
+  return out;
 }
 
-module.exports = { readStampedDr };
+module.exports = { readStampedDr, analyse, driveText };

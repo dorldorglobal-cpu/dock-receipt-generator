@@ -207,7 +207,9 @@ async function handle(gmail, id) {
       const file = { name: a.name, mime: a.mime, data: Buffer.from(r.data.data, "base64url") };
       const read = await readStampedDr({ buffer: file.data, mime: file.mime, name: file.name });
       if (read.isDockReceipt) sawDr = true;
-      if (read.isDockReceipt && read.stamped) { hit = { file, read }; break; }
+      // A DR the sender calls "stamped" counts even when the photo's stamp couldn't be read
+      const says = /\bstamped\b|\bsdr\b|\bstamp\b/i.test(`${subject}\n${require("../utils/carrierSignal").newText(message.body)}`);
+      if (read.isDockReceipt && (read.stamped || says)) { hit = { file, read: read.stamped ? read : { ...read, stampText: "the email says it is stamped" } }; break; }
     }
     if (!hit) return await done("none", sawDr ? "dock receipt without a terminal stamp" : "no dock receipt");
 
@@ -245,8 +247,6 @@ async function runStampedDrBot() {
   if (running) return;
   running = true;
   try {
-    // Said out loud (bot-health emails after 3 failed runs) rather than silently doing nothing
-    if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not set on the server, so dock receipts can't be read");
     const gmail = readClient();
     const ids = new Set();
     for (const q of queries()) for (const m of (await gmail.users.messages.list({ userId: "me", q, maxResults: 50 })).data.messages || []) ids.add(m.id);
