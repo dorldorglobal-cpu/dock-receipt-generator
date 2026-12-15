@@ -338,6 +338,11 @@ if (process.env.RENDER && process.env.DISPATCH_SHEETS !== "off" &&
   require("./services/dispatchSheets").startDispatchSheets();
 }
 
+// ── Carrier "picked up" / "delivered" emails → order status (live server only) ──
+if (process.env.RENDER && process.env.CD_STATUS !== "off" && process.env.GMAIL_READ_REFRESH_TOKEN) {
+  require("./services/pickupDelivery").startPickupDelivery();
+}
+
 // ── Title rejection bot: "SHIPPER NOT LAST USPPI" → reply with the exporter's POA (live server only) ──
 if (process.env.RENDER && process.env.TITLE_REJECTION_BOT !== "off" && process.env.GMAIL_READ_REFRESH_TOKEN) {
   require("./services/titleRejectionBot").startTitleRejectionBot();

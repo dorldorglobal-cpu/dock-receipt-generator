@@ -14,6 +14,19 @@ const build = async (order, input) => {
   return cd.buildListing(order, { price: input.price, paymentTime: input.paymentTime, fallbackDelivery, history });
 };
 
+// Takes one listing off the board and notes it on the order
+async function removeListing(order, listingId, details) {
+  await cd.deleteListing(listingId);
+  const now = new Date();
+  if (order.cdListing?.listingId === listingId) {
+    await Order.updateOne({ _id: order._id }, { $set: { "cdListing.removedAt": now } });
+  }
+  await Order.updateOne({ _id: order._id, "cdListings.listingId": listingId }, { $set: { "cdListings.$.removedAt": now } });
+  await Order.updateOne({ _id: order._id }, {
+    $push: { timeline: { action: "Central Dispatch", details, createdAt: now } },
+  });
+}
+
 const others = (order) => otherRuns(order, order.deliveryCity || fallbackFor(order)?.city);
 
 // Listings still up on the current marketplace, including one posted by the first version
@@ -133,15 +146,7 @@ router.delete("/:id/cd-listing/:listingId", async (req, res) => {
     const listing = liveListings(order).find((l) => l.listingId === listingId);
     if (!listing) return res.status(404).json({ error: "That listing isn't up for this order." });
 
-    await cd.deleteListing(listingId);
-    const now = new Date();
-    if (order.cdListing?.listingId === listingId) {
-      await Order.updateOne({ _id: order._id }, { $set: { "cdListing.removedAt": now } });
-    }
-    await Order.updateOne({ _id: order._id, "cdListings.listingId": listingId }, { $set: { "cdListings.$.removedAt": now } });
-    await Order.updateOne({ _id: order._id }, {
-      $push: { timeline: { action: "Central Dispatch", details: `Removed listing ${listingId}.`, createdAt: now } },
-    });
+    await removeListing(order, listingId, `Removed listing ${listingId}.`);
     res.json({ success: true });
   } catch (e) {
     console.error("[cdListing]", e.message);
@@ -150,3 +155,5 @@ router.delete("/:id/cd-listing/:listingId", async (req, res) => {
 });
 
 module.exports = router;
+module.exports.liveListings = liveListings;
+module.exports.removeListing = removeListing;

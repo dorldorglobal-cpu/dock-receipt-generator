@@ -12,6 +12,8 @@ const { parseDispatch } = require("../utils/parseOrderDocs");
 const { applyDispatchToOrder } = require("../utils/applyDispatch");
 const { readClient } = require("../utils/releaseWatch");
 const drive = require("../googleDrive");
+const { sendEmail } = require("../utils/sendEmail");
+const { liveListings, removeListing } = require("../routes/cdListing");
 
 const DOCUMENT_API = "https://document-api.centraldispatch.com/dispatch-documents/id/dispatch";
 // Drive: Website > New Orders, for an order that has no folder yet
@@ -25,6 +27,36 @@ function readAccepted(subject, body) {
   if (!m || !id) return null;
   const vin = ((String(body).match(/\bVIN\W+([A-HJ-NPR-Z0-9]{17})\b/i) || [])[1] || "").toUpperCase();
   return { ref: m[1], carrier: m[2], dispatchId: id.toLowerCase(), vin };
+}
+
+const tellOffice = (subject, body) =>
+  sendEmail({ to: process.env.ALERT_EMAIL || process.env.GMAIL_USER, subject, body })
+    .catch((e) => console.warn("[Dispatch sheets] alert email failed:", e.message));
+
+const cityKey = (s) => String(s || "").toUpperCase().replace(/[^A-Z]/g, "");
+
+// Posted to more than one destination: once a carrier takes one, the others come down.
+// The one kept is the one going where the signed sheet goes; if that isn't clear, nothing is removed.
+async function removeOtherListings(order, sheetCity, remove = removeListing, tell = tellOffice) {
+  const up = liveListings(order);
+  if (up.length < 2) return 0;
+  const keep = up.filter((l) => cityKey(l.city) === cityKey(sheetCity));
+  if (keep.length !== 1) {
+    await tell(`CHECK LISTINGS – #${order.refNumber}`,
+      `A carrier accepted #${order.refNumber}, and ${up.length} Central Dispatch listings are still up (${up.map((l) => l.city).join(", ")}).\n` +
+      `I couldn't tell which one was accepted from the sheet, so I removed nothing. Please remove the extra one from the order page.`);
+    return 0;
+  }
+  let removed = 0;
+  for (const l of up.filter((x) => x !== keep[0])) {
+    try {
+      await remove(order, l.listingId, `Removed the extra listing to ${l.city}: the load was accepted for ${keep[0].city}.`);
+      removed++;
+    } catch (e) {
+      await tell(`CHECK LISTINGS – #${order.refNumber}`, `The extra listing to ${l.city} for #${order.refNumber} couldn't be removed: ${e.message}`);
+    }
+  }
+  return removed;
 }
 
 // null = not signed yet, try again later
@@ -65,9 +97,13 @@ async function fileSheet(accepted, received) {
   addTimeline(order, "Dispatch Sheet Filed", `${accepted.carrier} accepted the load; the signed sheet was saved automatically.`);
 
   const tmp = path.join(os.tmpdir(), `dispatch_${accepted.dispatchId}.pdf`);
+  let wrong = [], sheetCity = "";
   try {
     fs.writeFileSync(tmp, pdf);
-    const r = applyDispatchToOrder(order, await parseDispatch(tmp), addTimeline);
+    const parsed = await parseDispatch(tmp);
+    sheetCity = parsed.deliveryCity;
+    const r = applyDispatchToOrder(order, parsed, addTimeline);
+    wrong = r.warnings.filter((w) => ["VIN", "Delivery destination"].includes(w.field));
     for (const w of r.warnings) addTimeline(order, "Dispatch Check", w.message);
     const cost = r.towingCostVerification;
     if (cost) addTimeline(order, "Dispatch Check", `Dispatch sheet price is $${cost.dispatchCost}; the order has $${cost.currentCost || 0}.`);
@@ -86,6 +122,13 @@ async function fileSheet(accepted, received) {
   await order.save();
   require("../utils/customerNotices").notifyStatus(order, statusBefore);
   console.log(`[Dispatch sheets] Filed ${accepted.ref} (${accepted.carrier})`);
+  if (wrong.length) {
+    await tellOffice(`CHECK ${wrong.map((w) => w.field.toUpperCase()).join(" + ")} – #${order.refNumber} (${accepted.carrier})`,
+      `The signed dispatch sheet for #${order.refNumber}, VIN ${order.vin || "—"}, doesn't match the order:\n\n` +
+      `${wrong.map((w) => w.message).join("\n")}\n\nCheck it before the carrier delivers. The sheet is on the order.`);
+  }
+  await removeOtherListings(order.toObject(), sheetCity)
+    .catch((e) => console.warn(`[Dispatch sheets] ${accepted.ref} listings:`, e.message));
   return true;
 }
 
@@ -135,4 +178,4 @@ function startDispatchSheets() {
   setInterval(runDispatchSheets, 5 * 60 * 1000);
 }
 
-module.exports = { startDispatchSheets, runDispatchSheets, readAccepted, fileSheet };
+module.exports = { startDispatchSheets, runDispatchSheets, readAccepted, fileSheet, removeOtherListings };
