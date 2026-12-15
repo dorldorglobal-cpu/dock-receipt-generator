@@ -35,12 +35,25 @@ function pdfAttachments(payload) {
   return out;
 }
 
-async function notifyMe(subject, lines) {
+/** One email to you per carrier email: what was filed, who got the customer copy, and what needs you. */
+async function report(subject, rows, problems) {
+  const lines = [`Carrier email: ${subject}`, ""];
+  if (rows.length) {
+    lines.push("FILED ON THE ORDER:");
+    for (const r of rows) lines.push(`• Ref ${r.ref} — ${r.customer || "?"} — ${r.bl} (${r.type}): ${r.filed}`, `    Customer email: ${r.sent}`);
+    lines.push("");
+  }
+  if (problems.length) {
+    lines.push("NEEDS YOU (not filed — do these by hand in the BL separator):", ...problems.map((p) => "• " + p), "");
+  }
+  const sentN = rows.filter((r) => r.sent.startsWith("SENT")).length;
+  lines.push(`${rows.filter((r) => r.filed.startsWith("filed")).length} filed, ${sentN} emailed to customers, ${problems.length} need you.`);
+  const tag = problems.length ? "NEEDS YOU: Draft BLs" : "Draft BLs filed";
   await sendRaw([
     `From: ${fromHeader()}`, `To: ${process.env.GMAIL_USER}`,
-    `Subject: ${encSubject("NEEDS YOU: Draft BLs not filed — " + subject)}`,
+    `Subject: ${encSubject(`${tag} — ${subject}`)}`,
     "MIME-Version: 1.0", 'Content-Type: text/plain; charset="UTF-8"', "",
-    `The Draft BL bot handled this email but could not file everything:\r\n\r\n${subject}\r\n\r\n${lines.join("\r\n")}\r\n\r\nThe rest of the email's BLs were filed. File these by hand in the BL separator.`,
+    lines.join("\r\n"),
   ]);
 }
 
@@ -71,7 +84,7 @@ async function handle(gmail, id) {
 
   const { parseBlPdf, attachBls } = require("../routes/blSeparator");
   try {
-    const problems = [];
+    const problems = [], rows = [];
     let filed = 0, emailed = 0, sawBl = false;
 
     for (const a of pdfs) {
@@ -100,7 +113,7 @@ async function handle(gmail, id) {
         // Already filed (this or an earlier run): same file name on the order
         const fileName = `BL_${bl.blNumber || bl.refNumber}_${bl.type === "rated" ? "Rated" : "Draft"}.pdf`;
         const order = await Order.findById(bl.orderId).select("files").lean();
-        if ((order.files || []).some((f) => f.originalName === fileName)) continue;
+        if ((order.files || []).some((f) => f.originalName === fileName)) { console.log(`[draft-bl] ${fileName} already on ${bl.refNumber}, skipped`); continue; }
         // A rated BL (ACL's charges) never goes to the customer: not by type, not if the subject says rated
         if (bl.type === "rated" || bl.charges != null || /\brated\b/i.test(subject)) bl.noCustomerEmail = true;
         if (bl.type === "rated") bl.createExpense = true; // the separator enters the ACL ocean-freight bill (skips a duplicate)
@@ -110,20 +123,23 @@ async function handle(gmail, id) {
 
       // The separator files each BL, moves the order to Sailed and emails the customer
       const results = await attachBls(parsed.sessionId, todo);
-      for (const res of results) {
-        if (res.success) filed++;
-        else problems.push(`BL ${res.blNumber || "?"} (ref ${res.refNumber || "?"}): ${res.error}`);
-      }
-      for (const bl of todo) {
-        const o = await Order.findById(bl.orderId).select("timeline customerEmail refNumber").lean();
-        if ((o.timeline || []).some((t) => t.action === "Draft BL Emailed" && Date.now() - new Date(t.createdAt) < 10 * 60 * 1000)) emailed++;
-        else if (!o.customerEmail) problems.push(`Ref ${o.refNumber}: filed, but the order has no customer email so nothing was sent`);
+      for (let k = 0; k < todo.length; k++) {
+        const bl = todo[k], res = results[k] || {};
+        if (!res.success) { problems.push(`BL ${bl.blNumber || "?"} (ref ${bl.refNumber || "?"}): ${res.error || "not filed"}`); continue; }
+        filed++;
+        const o = await Order.findById(bl.orderId).select("timeline customerEmail customerName refNumber").lean();
+        let sent;
+        if (bl.noCustomerEmail) sent = "not sent (rated BL — never goes to the customer)";
+        else if ((o.timeline || []).some((t) => t.action === "Draft BL Emailed" && Date.now() - new Date(t.createdAt) < 10 * 60 * 1000)) { emailed++; sent = `SENT to ${o.customerEmail}`; }
+        else if (!o.customerEmail) sent = "NOT SENT — the order has no customer email";
+        else sent = `NOT SENT — the email to ${o.customerEmail} failed`;
+        rows.push({ ref: o.refNumber, customer: o.customerName, bl: `BL ${bl.blNumber || bl.bookingNumber || "?"}`, type: bl.type === "rated" ? "rated" : "draft", filed: bl.type === "rated" ? "filed in Drive, ACL bill entered" : "filed in Drive, order set to Sailed", sent });
       }
     }
 
     if (!sawBl) return await done("held", "no Sallaum/ACL BL pdf found in the email");
 
-    if (problems.length) await notifyMe(subject, problems.map((p) => "• " + p));
+    if (rows.length || problems.length) await report(subject, rows, problems);
 
     let archived = true;
     if (!problems.length) {
@@ -137,7 +153,7 @@ async function handle(gmail, id) {
     ].join(", "));
   } catch (e) {
     await done("error", e.message);
-    if (record.attempts >= MAX_ATTEMPTS) await notifyMe(subject, [`It failed ${MAX_ATTEMPTS} times (${e.message})`]).catch(() => {});
+    if (record.attempts >= MAX_ATTEMPTS) await report(subject, [], [`It failed ${MAX_ATTEMPTS} times (${e.message})`]).catch(() => {});
     throw e;
   }
 }
