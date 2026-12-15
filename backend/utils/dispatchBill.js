@@ -37,7 +37,23 @@ async function applyDispatchRows(rows) {
       }
     }
 
-    const validExtras = (row.lineItems || []).filter(l => l.description?.trim() && Number(l.amount) > 0);
+    let validExtras = (row.lineItems || []).filter(l => l.description?.trim() && Number(l.amount) > 0);
+
+    // A storage-type extra the trucker already has an open Storage bill for (same order) is
+    // owed once — adding it here too doubles it (order 14635: $11.25). Drop it and say so.
+    if (orderId && validExtras.some(l => /stor/i.test(l.description))) {
+      const vendorName = ((await canonicalVendor(row.carrier)) || "").toLowerCase().trim();
+      const openStorage = (await Expense.find({
+        orderId, category: "Storage", status: { $in: ["unpaid", "partial"] },
+      }).select("vendor amount paidAmount").lean()).filter(s => (s.vendor || "").toLowerCase().trim() === vendorName);
+      validExtras = validExtras.filter(l => {
+        if (!/stor/i.test(l.description) || !openStorage.length) return true;
+        const owedAmts = openStorage.flatMap(s => [Number(s.amount), Math.max(Number(s.amount) - Number(s.paidAmount || 0), 0)]);
+        const same = owedAmts.some(a => Math.abs(a - Number(l.amount)) < 0.005);
+        if (same) skipped.push(`${orderRef}: left the $${Number(l.amount).toFixed(2)} "${l.description}" off the transport bill — ${row.carrier} already has an open Storage bill for it`);
+        return !same;
+      });
+    }
     const extrasTotal = validExtras.reduce((s, l) => s + Number(l.amount), 0);
 
     // Duplicate check: same order + load ID + same amount (a dispatcher can reuse the
