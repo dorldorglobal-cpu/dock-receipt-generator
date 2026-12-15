@@ -113,9 +113,40 @@ router.post("/:id/cd-listing/preview", async (req, res) => {
 // GET /api/orders/:id/cd-listing/live  — just the posts that are up, for the order page
 router.get("/:id/cd-listing/live", async (req, res) => {
   try {
-    const order = await Order.findById(req.params.id).select("cdListing cdListings").lean();
+    const order = await Order.findById(req.params.id).select("cdListing cdListings cdManual").lean();
     if (!order) return res.status(404).json({ error: "Order not found" });
-    res.json({ live: liveListings(order) });
+    res.json({ live: liveListings(order), manual: order.cdManual?.kind ? order.cdManual : null });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/orders/:id/cd-listing/manual  { kind: "posted" | "assigned", carrier }
+// For a load posted on Central Dispatch's own site, or handed straight to a carrier.
+// Sends nothing to Central Dispatch; it only clears the "Post to Central" tag and notes it.
+router.post("/:id/cd-listing/manual", async (req, res) => {
+  try {
+    const kind = req.body?.kind;
+    const carrier = String(req.body?.carrier || "").trim().slice(0, 100);
+    if (!["posted", "assigned"].includes(kind)) return res.status(400).json({ error: "kind must be posted or assigned" });
+    if (kind === "assigned" && !carrier) return res.status(400).json({ error: "Which carrier?" });
+    const now = new Date();
+    const r = await Order.updateOne({ _id: req.params.id }, {
+      $set: { cdManual: { kind, carrier: kind === "assigned" ? carrier : "", at: now } },
+      $push: { timeline: { action: "Central Dispatch", details: kind === "assigned" ? `Marked as assigned straight to ${carrier} (not posted to the load board).` : "Marked as posted on Central Dispatch by hand.", createdAt: now } },
+    });
+    if (!r.matchedCount) return res.status(404).json({ error: "Order not found" });
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// DELETE /api/orders/:id/cd-listing/manual  — undo the mark (the tag comes back if nothing else is up)
+router.delete("/:id/cd-listing/manual", async (req, res) => {
+  try {
+    const r = await Order.updateOne({ _id: req.params.id }, {
+      $unset: { cdManual: "" },
+      $push: { timeline: { action: "Central Dispatch", details: "Manual posted/assigned mark removed.", createdAt: new Date() } },
+    });
+    if (!r.matchedCount) return res.status(404).json({ error: "Order not found" });
+    res.json({ success: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

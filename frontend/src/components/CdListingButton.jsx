@@ -38,6 +38,7 @@ export default function CdListingButton({ api, orderId, onMessage }) {
   const [postMain, setPostMain] = useState(true);
   const [extras, setExtras] = useState({}); // other port → { on, price }
   const [live, setLive] = useState([]); // posts that are up, shown on the order page
+  const [manual, setManual] = useState(null); // marked posted by hand / assigned straight to a carrier
   const [edit, setEdit] = useState(null); // typed changes to vehicle / pickup / delivery, for this post only
   const [editing, setEditing] = useState(false);
   const [priceTouched, setPriceTouched] = useState(false);
@@ -49,10 +50,10 @@ export default function CdListingButton({ api, orderId, onMessage }) {
   const loadLive = useCallback(async () => {
     try {
       const res = await fetch(`${api}/api/orders/${orderId}/cd-listing/live`);
-      if (res.ok) setLive((await res.json()).live);
+      if (res.ok) { const d = await res.json(); setLive(d.live); setManual(d.manual || null); }
     } catch { /* the button still works without this */ }
   }, [api, orderId]);
-  useEffect(() => { setLive([]); loadLive(); }, [loadLive]);
+  useEffect(() => { setLive([]); setManual(null); loadLive(); }, [loadLive]);
 
   // Lower-to-mid of the Check Price range: a quarter of the way up, to the nearest $5
   const useRange = (lo, hi) => {
@@ -136,6 +137,35 @@ export default function CdListingButton({ api, orderId, onMessage }) {
     setBusy(false);
   };
 
+  // Posted on CD's own site, or given straight to a carrier: clears the yellow tag, sends nothing
+  const mark = async (kind) => {
+    let carrier = "";
+    if (kind === "assigned") {
+      carrier = (window.prompt("Which carrier did you assign it to?", "Castle Auto Transportation") || "").trim();
+      if (!carrier) return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(`${api}/api/orders/${orderId}/cd-listing/manual`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, carrier }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Failed");
+      onMessage(kind === "assigned" ? `✅ Marked as assigned to ${carrier}` : "✅ Marked as posted on Central Dispatch");
+      await loadLive();
+    } catch (e) { onMessage("❌ " + e.message); }
+    setBusy(false);
+  };
+  const unmark = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`${api}/api/orders/${orderId}/cd-listing/manual`, { method: "DELETE" });
+      if (!res.ok) throw new Error((await res.json()).error || "Failed");
+      await loadLive();
+    } catch (e) { onMessage("❌ " + e.message); }
+    setBusy(false);
+  };
+
   const setExtra = (area, change) => setExtras((x) => ({ ...x, [area]: { price: "", ...x[area], ...change } }));
 
   const l = data?.listing;
@@ -152,6 +182,16 @@ export default function CdListingButton({ api, orderId, onMessage }) {
   return (
     <>
       <button onClick={open} style={{ ...btn, background: "#b45309" }}>🚚 CD Listing</button>
+      {manual ? (
+        <button onClick={unmark} disabled={busy} title="Click to undo" style={{ ...btn, background: "#047857" }}>
+          {manual.kind === "assigned" ? `🚛 Assigned to ${manual.carrier}` : "✅ Posted by hand"} · undo
+        </button>
+      ) : live.length === 0 && (
+        <>
+          <button onClick={() => mark("posted")} disabled={busy} title="Posted on Central Dispatch's own site" style={{ ...btn, background: "#047857" }}>✅ Mark posted</button>
+          <button onClick={() => mark("assigned")} disabled={busy} title="Given straight to a carrier, not posted to the load board" style={{ ...btn, background: "#0f766e" }}>🚛 Assigned to carrier</button>
+        </>
+      )}
       {live.map((x) => (
         <button key={x.listingId} onClick={() => remove(x)} disabled={busy} title={`Central Dispatch listing ${x.listingId}`} style={{ ...btn, background: "#b91c1c" }}>
           🗑 Delete CD post{x.city ? ` · ${x.city}` : ""} ${x.price}

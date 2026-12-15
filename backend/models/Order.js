@@ -206,6 +206,14 @@ const orderSchema = new mongoose.Schema(
     // When the order page was first opened: clears the "Post to Central" tag on the Orders list
     postFlagClearedAt: { type: Date, default: null },
 
+    // Posted on Central Dispatch by hand, or handed straight to a carrier without posting
+    // (the CD Listing buttons). Either one clears the "Post to Central" tag.
+    cdManual: {
+      kind: { type: String, enum: ["posted", "assigned"] },
+      carrier: { type: String, default: "" },
+      at: { type: Date },
+    },
+
     // When each automatic customer email went out (utils/customerNotices.js)
     customerNotices: {
       scheduledAt: Date,

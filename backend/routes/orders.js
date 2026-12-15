@@ -584,7 +584,7 @@ const ORDER_LIST_SELECT =
   "lotNumber condition fuelType " +
   "consigneeName consigneeAddress consigneeCity consigneeCountry " +
   "charges holds createdAt updatedAt " +
-  "pin cdListings.listingId cdListings.removedAt cdListing.listingId cdListing.removedAt"; // → needsPost, below
+  "pin cdManual cdListings.listingId cdListings.removedAt cdListing.listingId cdListing.removedAt"; // → needsPost, below
 
 router.get("/", async (req, res) => {
   try {
@@ -606,12 +606,12 @@ router.get("/", async (req, res) => {
     const result = orders.map(o => {
       const c = o.charges || {};
       const revenue = Number(c.towingCharge || 0) + Number(c.oceanFreight || 0);
-      const { charges: _c, pin, cdListings, cdListing, ...rest } = o;
+      const { charges: _c, pin, cdListings, cdListing, cdManual, ...rest } = o;
       const l = loadBy.get(String(o._id));
       // A new order waiting to be posted to Central Dispatch: still New Order, not self dispatch,
       // nothing live on CD. An auction car also needs its PIN first. Just opening the order
       // doesn't clear it: posted by hand means moving it off New Order.
-      const onCd = (cdListings || []).some(x => !x.removedAt) || (cdListing?.listingId && !cdListing.removedAt);
+      const onCd = (cdListings || []).some(x => !x.removedAt) || (cdListing?.listingId && !cdListing.removedAt) || !!cdManual?.kind;
       const needsPost = new Date(o.createdAt) >= POST_FLAG_FROM && (o.status || "New Order") === "New Order" && o.dispatchMethod !== "Self Dispatch" && !onCd;
       return { ...rest, needsPost, waitingPin: needsPost && !!o.lotNumber && !pin, revenue, invoicePaid: paidIds.has(String(o._id)),
         loadBooking: (l?.bookingNumber || "").trim(), loadContainer: (l?.containerNumber || "").trim() };
@@ -714,6 +714,7 @@ router.put("/:id", async (req, res) => {
     }
     delete safeBody.customerNotices; // a stale edit form must not reset what was already emailed
     delete safeBody.postFlagClearedAt;
+    delete safeBody.cdManual; // set only by the CD Listing buttons
     Object.assign(order, safeBody);
     if (req.body.charges) order.markModified("charges");
 
