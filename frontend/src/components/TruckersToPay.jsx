@@ -256,7 +256,7 @@ export default function TruckersToPay({ onClose, onPaid }) {
                   <span style={{ color: "#059669", fontWeight: 600 }}>+ add</span>
                 </div>
               ))}
-              {!avail.length && <div style={{ fontSize: 12, color: "var(--text-muted)" }}>No other unpaid ACL or loader bills.</div>}
+              {!avail.length && <div style={{ fontSize: 12, color: "var(--text-muted)" }}>No unpaid ACL or loader bills waiting to be added. Enter the bill first (Expenses → ⚓ ACL / Grimaldi), then it shows here.</div>}
             </div>
           </div>
         )}
