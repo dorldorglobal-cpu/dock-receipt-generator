@@ -9,7 +9,7 @@
 //   · the status move to "Waiting to Sail" it made → put back to what it was, Drive folder moved back
 //   · the trucker bill(s) it made from the dispatch sheet → deleted, but only if still unpaid
 // A note is added to the order's timeline. Customer status emails it already sent can't be unsent.
-// 14664 and 14651 (real stamped DRs) are not touched.
+// 14664 and 14651 (real stamped DRs) are not touched, and neither is any order whose Stamped DR was uploaded by hand.
 require("dotenv").config();
 const mongoose = require("mongoose");
 const Order = require("../models/Order");
@@ -31,7 +31,12 @@ async function main() {
     console.log(`\n${ref} — status "${order.status}"`);
 
     // 1. Stamped DR files the bot added
-    const botFiles = (order.files || []).filter((f) => f.label === "Stamped DR" && f.uploadedAt && new Date(f.uploadedAt) >= SINCE);
+    // The bot names its files "<ref> Stamped DR.<ext>"; anything else under that label was uploaded by hand
+    const botNamed = (f) => new RegExp(`^${ref} Stamped DR\\.`, "i").test(f.filename || f.originalName || "");
+    const stamped = (order.files || []).filter((f) => f.label === "Stamped DR");
+    const byHand = stamped.filter((f) => !botNamed(f));
+    if (byHand.length) { console.log(`  has a Stamped DR uploaded by hand (${byHand.map((f) => f.filename).join(", ")}) — left completely alone`); continue; }
+    const botFiles = stamped.filter((f) => botNamed(f) && f.uploadedAt && new Date(f.uploadedAt) >= SINCE);
     // 2. The status move it made
     const move = [...(order.timeline || [])].reverse().find((t) => t.action === "Status Changed" && new Date(t.createdAt) >= SINCE && /on Stamped DR upload/.test(t.details || ""));
     const was = move && (move.details.match(/from "([^"]+)" to "Waiting to Sail"/) || [])[1];
