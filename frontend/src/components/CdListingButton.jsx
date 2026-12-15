@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 const TERMS = [
   ["IMMEDIATELY", "Immediately"], ["TWO_BUSINESS_DAYS", "2 business days"], ["FIVE_BUSINESS_DAYS", "5 business days"],
@@ -7,7 +7,23 @@ const TERMS = [
 
 const field = { width: "100%", padding: "8px 10px", borderRadius: 8, border: "1px solid #475569", background: "#0f172a", color: "white", fontSize: 14, boxSizing: "border-box" };
 const text = { color: "#e2e8f0" };
+const grid = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, margin: "6px 0 10px" };
 const btn = { padding: "10px 14px", borderRadius: 10, border: "none", color: "white", cursor: "pointer", fontSize: 13 };
+
+function StopFields({ group, edit, setPart }) {
+  const s = edit[group];
+  return (
+    <div style={grid}>
+      <input placeholder="Name (terminal / yard)" value={s.name} onChange={(e) => setPart(group, "name", e.target.value)} style={{ ...field, gridColumn: "1 / -1" }} />
+      <input placeholder="Street address" value={s.address} onChange={(e) => setPart(group, "address", e.target.value)} style={{ ...field, gridColumn: "1 / -1" }} />
+      <input placeholder="City" value={s.city} onChange={(e) => setPart(group, "city", e.target.value)} style={field} />
+      <div style={{ display: "flex", gap: 6 }}>
+        <input placeholder="State" maxLength={2} value={s.state} onChange={(e) => setPart(group, "state", e.target.value.toUpperCase())} style={{ ...field, width: "40%" }} />
+        <input placeholder="ZIP" value={s.zip} onChange={(e) => setPart(group, "zip", e.target.value)} style={field} />
+      </div>
+    </div>
+  );
+}
 
 // Preview of the Central Dispatch listing; nothing is sent until "Post" is clicked.
 export default function CdListingButton({ api, orderId, onMessage }) {
@@ -22,6 +38,13 @@ export default function CdListingButton({ api, orderId, onMessage }) {
   const [postMain, setPostMain] = useState(true);
   const [extras, setExtras] = useState({}); // other port → { on, price }
   const [live, setLive] = useState([]); // posts that are up, shown on the order page
+  const [edit, setEdit] = useState(null); // typed changes to vehicle / pickup / delivery, for this post only
+  const [editing, setEditing] = useState(false);
+  const [priceTouched, setPriceTouched] = useState(false);
+
+  const timer = useRef(null);
+  const priceTouchedRef = useRef(false);
+  priceTouchedRef.current = priceTouched;
 
   const loadLive = useCallback(async () => {
     try {
@@ -33,13 +56,13 @@ export default function CdListingButton({ api, orderId, onMessage }) {
 
   // Lower-to-mid of the Check Price range: a quarter of the way up, to the nearest $5
   const useRange = (lo, hi) => {
-    setLow(lo); setHigh(hi);
+    setLow(lo); setHigh(hi); setPriceTouched(true);
     const a = Number(lo), b = Number(hi);
     if (a > 0 && b >= a) setPrice(String(Math.round((a + (b - a) / 4) / 5) * 5));
   };
 
   const open = async () => {
-    setError(""); setLow(""); setHigh(""); setExtras({});
+    setError(""); setLow(""); setHigh(""); setExtras({}); setEdit(null); setEditing(false); setPriceTouched(false);
     try {
       const res = await fetch(`${api}/api/orders/${orderId}/cd-listing`);
       const d = await res.json();
@@ -51,13 +74,42 @@ export default function CdListingButton({ api, orderId, onMessage }) {
     } catch (e) { onMessage("❌ Central Dispatch: " + e.message); }
   };
 
+  const startEdit = () => {
+    const [p, d] = data.listing.stops, v = data.listing.vehicles[0];
+    const stop = (s) => ({ name: s.locationName || "", address: s.address || "", city: s.city || "", state: s.state || "", zip: s.postalCode || "" });
+    setEdit({ vehicle: { year: v.year || "", make: v.make || "", model: v.model || "", color: v.color || "", vin: v.vin || "" }, pickup: stop(p), delivery: stop(d) });
+    setEditing(true);
+  };
+
+  // Typed changes: re-check the listing with them (still sends nothing)
+  const change = (next) => {
+    setEdit(next);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      try {
+        const res = await fetch(`${api}/api/orders/${orderId}/cd-listing/preview`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ overrides: next }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || "Failed");
+        setData(d);
+        if (!priceTouchedRef.current) setPrice(d.listing.price.total > 0 ? String(d.listing.price.total) : "");
+      } catch (e) { setError(e.message); }
+    }, 500);
+  };
+  const setPart = (group, key, value) => change({ ...edit, [group]: { ...edit[group], [key]: value } });
+  const pickPort = (i) => {
+    const p = data.ports[Number(i)];
+    if (p) change({ ...edit, delivery: { name: p.name, address: p.address, city: p.city, state: p.state, zip: p.zip } });
+  };
+
   const post = async () => {
     setBusy(true); setError("");
     try {
       const res = await fetch(`${api}/api/orders/${orderId}/cd-listing`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          postMain, price, paymentTime, marketLow: low, marketHigh: high,
+          postMain, price, paymentTime, marketLow: low, marketHigh: high, overrides: edit || undefined,
           extras: picked.map((r) => ({ area: r.area, price: extras[r.area].price })),
         }),
       });
@@ -112,9 +164,33 @@ export default function CdListingButton({ api, orderId, onMessage }) {
             <div style={{ marginBottom: 10, color: data.isPublic ? "#fbbf24" : "#60a5fa", fontWeight: 600 }}>
               {!data.configured ? "Not set up yet — preview only" : data.isPublic ? "PUBLIC board — carriers will see this" : `Test marketplace ${data.marketplaceId}`}
             </div>
-            <p style={text}><b>Vehicle:</b> {[v.year, v.make, v.model, v.color].filter(Boolean).join(" ")} {v.vin} {v.isInoperable ? "(inoperable)" : ""}</p>
-            <p style={text}><b>Pickup:</b> {place(l.stops[0])}</p>
-            <p style={text}><b>Delivery:</b> {place(l.stops[1])}</p>
+            {!editing ? (
+              <>
+                <p style={text}><b>Vehicle:</b> {[v.year, v.make, v.model, v.color].filter(Boolean).join(" ")} {v.vin} {v.isInoperable ? "(inoperable)" : ""}</p>
+                <p style={text}><b>Pickup:</b> {place(l.stops[0])}</p>
+                <p style={text}><b>Delivery:</b> {place(l.stops[1])}</p>
+                <button onClick={startEdit} style={{ ...btn, background: "#2563eb", padding: "6px 12px", marginBottom: 8 }}>✏️ Edit vehicle / pickup / delivery</button>
+              </>
+            ) : (
+              <div style={{ border: "1px solid #475569", borderRadius: 8, padding: 10, marginBottom: 10 }}>
+                <div style={{ ...text, fontSize: 12, marginBottom: 6 }}>Changes here are for this post only. The order itself isn't changed.</div>
+                <b>Vehicle</b>
+                <div style={grid}>
+                  {[["year", "Year"], ["make", "Make"], ["model", "Model"], ["color", "Color"]].map(([k, label]) => (
+                    <input key={k} placeholder={label} value={edit.vehicle[k]} onChange={(e) => setPart("vehicle", k, e.target.value)} style={field} />
+                  ))}
+                  <input placeholder="VIN" value={edit.vehicle.vin} onChange={(e) => setPart("vehicle", "vin", e.target.value.toUpperCase())} style={{ ...field, gridColumn: "1 / -1" }} />
+                </div>
+                <b>Pickup</b>
+                <StopFields group="pickup" edit={edit} setPart={setPart} />
+                <b>Delivery</b>
+                <select value="" onChange={(e) => pickPort(e.target.value)} style={{ ...field, margin: "6px 0" }}>
+                  <option value="">Switch to another port…</option>
+                  {data.ports.map((p, i) => <option key={i} value={i}>{p.label}</option>)}
+                </select>
+                <StopFields group="delivery" edit={edit} setPart={setPart} />
+              </div>
+            )}
             <label style={{ display: "block", ...text, fontWeight: 600, marginBottom: 8 }}>
               <input type="checkbox" checked={postMain && !isUp("")} disabled={isUp("")} onChange={(e) => setPostMain(e.target.checked)} />{" "}
               Post to {l.stops[1].city} (this order's delivery)
@@ -126,7 +202,7 @@ export default function CdListingButton({ api, orderId, onMessage }) {
               <input type="number" placeholder="Highest $" value={high} onChange={(e) => useRange(low, e.target.value)} style={field} />
             </div>
             <label>Carrier pay ($)
-              <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} style={field} />
+              <input type="number" value={price} onChange={(e) => { setPrice(e.target.value); setPriceTouched(true); }} style={field} />
             </label>
             <div style={{ color: "#fbbf24", marginTop: 4 }}>
               {data.suggested.from === "history"

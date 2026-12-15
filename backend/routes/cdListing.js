@@ -2,7 +2,7 @@
 const router = require("express").Router();
 const Order = require("../models/Order");
 const cd = require("../utils/centralDispatch");
-const { nearestPortFor } = require("../utils/nearestPort");
+const { nearestPortFor, NEAREST_PORT_BY_STATE } = require("../utils/nearestPort");
 const { pastTows, otherRuns } = require("../utils/towHistory");
 
 const fallbackFor = (order) => ["RORO", "Container"].includes(order.requestType)
@@ -37,20 +37,76 @@ function liveListings(order) {
     .filter((l) => l.marketplaceId === marketplaceId && !l.removedAt);
 }
 
+// Changes typed into the listing window (vehicle, pickup, delivery). They shape this
+// post only; the order itself is left as it is.
+const OVERRIDE_FIELDS = {
+  vehicle: { year: "year", make: "make", model: "model", color: "color", vin: "vin" },
+  pickup: { name: "pickupName", address: "pickupAddress", city: "pickupCity", state: "pickupState", zip: "pickupZip" },
+  delivery: { name: "deliveryName", address: "deliveryAddress", city: "deliveryCity", state: "deliveryState", zip: "deliveryZip" },
+};
+function withOverrides(order, ov) {
+  const out = { ...order };
+  for (const [group, map] of Object.entries(OVERRIDE_FIELDS)) {
+    for (const [key, field] of Object.entries(map)) {
+      const v = ov?.[group]?.[key];
+      if (typeof v === "string" || typeof v === "number") out[field] = String(v).trim();
+    }
+  }
+  return out;
+}
+
+// Places a delivery can be switched to: this order's own, past ones from the same yard,
+// and the standard port for each pickup state
+function portChoices(order, runs) {
+  const seen = new Set();
+  const list = [];
+  const add = (label, p) => {
+    const key = `${p.city}|${p.state}`.toUpperCase();
+    if (!p.city || !p.state || seen.has(key)) return;
+    seen.add(key);
+    list.push({ label, name: p.name || "", address: p.address || "", city: p.city, state: p.state, zip: p.zip || "" });
+  };
+  add(`This order: ${[order.deliveryName, order.deliveryCity].filter(Boolean).join(", ")}`,
+    { name: order.deliveryName, address: order.deliveryAddress, city: order.deliveryCity, state: order.deliveryState, zip: order.deliveryZip });
+  for (const r of runs) {
+    const d = r.delivery;
+    add(`${r.area}: ${[d.deliveryName, d.deliveryCity].filter(Boolean).join(", ")} (used before)`,
+      { name: d.deliveryName, address: d.deliveryAddress, city: d.deliveryCity, state: d.deliveryState, zip: d.deliveryZip });
+  }
+  for (const p of Object.values(NEAREST_PORT_BY_STATE)) add(`${p.city}, ${p.state}`, p);
+  return list;
+}
+
+async function preview(order, ov) {
+  const o = withOverrides(order, ov);
+  const m = cd.marketplace();
+  const runs = await others(o);
+  return {
+    ...await build(o, {}),
+    others: runs,
+    ports: portChoices(o, runs),
+    configured: cd.isConfigured(),
+    isPublic: m.isPublic,
+    marketplaceId: m.id,
+    live: liveListings(order),
+  };
+}
+
 // GET /api/orders/:id/cd-listing  — what would be posted (sends nothing)
 router.get("/:id/cd-listing", async (req, res) => {
   try {
     const order = await Order.findById(req.params.id).lean();
     if (!order) return res.status(404).json({ error: "Order not found" });
-    const m = cd.marketplace();
-    res.json({
-      ...await build(order, {}),
-      others: await others(order),
-      configured: cd.isConfigured(),
-      isPublic: m.isPublic,
-      marketplaceId: m.id,
-      live: liveListings(order),
-    });
+    res.json(await preview(order));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// POST /api/orders/:id/cd-listing/preview  { overrides }  — the same, with edits applied (sends nothing)
+router.post("/:id/cd-listing/preview", async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id).lean();
+    if (!order) return res.status(404).json({ error: "Order not found" });
+    res.json(await preview(order, req.body?.overrides));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -70,9 +126,10 @@ router.post("/:id/cd-listing", async (req, res) => {
     if (!cd.isConfigured()) {
       return res.status(400).json({ error: "Central Dispatch isn't set up yet: add CD_CLIENT_ID, CD_CLIENT_SECRET and CD_MARKETPLACE_ID." });
     }
-    const order = await Order.findById(req.params.id).lean();
-    if (!order) return res.status(404).json({ error: "Order not found" });
+    const stored = await Order.findById(req.params.id).lean();
+    if (!stored) return res.status(404).json({ error: "Order not found" });
     const input = req.body || {};
+    const order = withOverrides(stored, input.overrides);
 
     // Build and check every listing before sending any of them
     const jobs = [];
