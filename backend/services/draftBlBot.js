@@ -2,8 +2,9 @@
 // voyage), runs it through the BL separator (routes/blSeparator.js) — each BL is split out, filed in its
 // order's Drive folder as a Draft, the order goes to Sailed and the customer is emailed a copy — then
 // marks the email read and archives it.
-// Anything the separator can't place (no order for that ref, no Drive folder, a rated BL with charges)
+// Anything the separator can't place (no order for that ref, no Drive folder)
 // is left alone and listed in one note to you; the rest of that email still goes through.
+// ACL rated BLs are filed too, with the ACL ocean-freight bill entered, same as ticking it in the separator.
 // Turn off with DRAFT_BL_BOT=off.
 const Order = require("../models/Order");
 const DraftBlEmail = require("../models/DraftBlEmail");
@@ -13,8 +14,10 @@ const { readClient, sendRaw, fromHeader } = require("../utils/releaseWatch");
 const START = Date.parse("2026-12-15T00:00:00Z");
 const MAX_ATTEMPTS = 3;
 
-const FROM = "(from:sallaumlines.us OR from:sallaumlines.com OR from:aclcargo.com OR from:grimaldi.co.uk OR from:grimaldi-group.com)";
-const query = () => `${FROM} has:attachment filename:pdf subject:(draft OR drafts OR bol OR bols OR "bill of lading") -subject:"Rejected/Missing" -subject:RELEASE newer_than:7d -in:sent`;
+// Sallaum sends from sallaumlines.us; ACL's automated system ("External External") is found by its body text,
+// subject "DRAFT S33… // GRANDE TEMA/GTE0526 // USBWI/NGLOS // … // Ref 14410" (rated ones come the same way)
+const FROM = '(from:sallaumlines.us OR from:sallaumlines.com OR from:aclcargo.com OR "Atlantic Container Line")';
+const query = () => `${FROM} has:attachment filename:pdf subject:(draft OR drafts OR rated OR bol OR bols OR "bill of lading") -subject:"Rejected/Missing" -subject:RELEASE newer_than:7d -in:sent`;
 
 const hdr = (headers, name) => (headers.find((h) => h.name.toLowerCase() === name) || {}).value || "";
 const encSubject = (s) => `=?UTF-8?B?${Buffer.from(s).toString("base64")}?=`;
@@ -82,16 +85,23 @@ async function handle(gmail, id) {
       if (!parsed.bls.length) continue;
       sawBl = true;
 
+      // ACL puts the order number in the subject ("… // Ref 14410 // EXTERNAL") — use it if the PDF had none
+      const subjRef = (subject.match(/\bRef\.?\s*#?\s*(\d{4,6})\b/i) || [])[1];
+      if (subjRef && parsed.bls.length === 1 && !parsed.bls[0].orderId) {
+        const o = await Order.findOne({ refNumber: subjRef }).select("_id refNumber customerName vin driveFolderId").lean();
+        if (o) Object.assign(parsed.bls[0], { refNumber: subjRef, orderId: String(o._id), orderCustomer: o.customerName, orderVin: o.vin, orderHasDrive: !!o.driveFolderId });
+      }
+
       const todo = [];
       for (const bl of parsed.bls) {
         const label = `${bl.carrier} BL ${bl.blNumber || bl.bookingNumber || "?"} (ref ${bl.refNumber || "?"}, VIN ${bl.vin || "?"})`;
         if (!bl.orderId) { problems.push(`${label}: no order found for that ref number`); continue; }
         if (!bl.orderHasDrive) { problems.push(`${label}: order ${bl.refNumber} has no Drive folder`); continue; }
-        if (bl.type === "rated") { problems.push(`${label}: rated BL with charges ($${bl.charges}) — file it yourself so the ACL bill is entered`); continue; }
         // Already filed (this or an earlier run): same file name on the order
-        const fileName = `BL_${bl.blNumber || bl.refNumber}_Draft.pdf`;
+        const fileName = `BL_${bl.blNumber || bl.refNumber}_${bl.type === "rated" ? "Rated" : "Draft"}.pdf`;
         const order = await Order.findById(bl.orderId).select("files").lean();
         if ((order.files || []).some((f) => f.originalName === fileName)) continue;
+        if (bl.type === "rated") bl.createExpense = true; // the separator enters the ACL ocean-freight bill (skips a duplicate)
         todo.push(bl);
       }
       if (!todo.length) continue;
