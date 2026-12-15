@@ -8,7 +8,7 @@ const { readClient } = require("../utils/releaseWatch");
 const health = require("./botHealth");
 
 // Older emails are ignored, so switching this on doesn't email customers about old pickups
-const SINCE = Date.parse("2026-12-15T04:00:00Z");
+const SINCE = Date.parse("2026-12-14T20:55:00Z");
 
 // The emails carry no VIN, only the load ID and "YMM 2016 Mercedes-Benz GLE"
 function readStatus(subject, body) {
