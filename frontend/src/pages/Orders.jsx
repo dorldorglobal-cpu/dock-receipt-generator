@@ -36,20 +36,30 @@ const STATUS_COLORS = {
   "Canceled":        { bg: "rgba(156,163,175,0.12)", border: "rgba(156,163,175,0.35)", text: "var(--text-secondary)" },
 };
 
+// Keeps a filter in sessionStorage so it is still there after opening an order and coming back.
+function useSticky(key, initial) {
+  const k = "orders:" + key;
+  const [val, setVal] = useState(() => {
+    try { const v = sessionStorage.getItem(k); return v === null ? initial : JSON.parse(v); } catch { return initial; }
+  });
+  useEffect(() => { try { sessionStorage.setItem(k, JSON.stringify(val)); } catch {} }, [k, val]);
+  return [val, setVal];
+}
+
 export default function Orders() {
   const [orders, setOrders]           = useState([]);
-  const [search, setSearch]           = useState("");
-  const [activeTab, setActiveTab]     = useState("all");
-  const [sourceFilter, setSourceFilter] = useState("");
-  const [typeFilter, setTypeFilter]   = useState("all");
+  const [search, setSearch]           = useSticky("search", "");
+  const [activeTab, setActiveTab]     = useSticky("tab", "all");
+  const [sourceFilter, setSourceFilter] = useSticky("source", "");
+  const [typeFilter, setTypeFilter]   = useSticky("type", "all");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting]       = useState(false);
-  const [refSort, setRefSort]         = useState("desc"); // "desc" = newest first
+  const [refSort, setRefSort]         = useSticky("sort", "desc"); // "desc" = newest first
   const [updatingStatus, setUpdatingStatus] = useState(null); // orderId being updated
   const [dispatchUploading, setDispatchUploading] = useState(null); // orderId being parsed
   const [dispatchDragOver, setDispatchDragOver] = useState(null); // orderId being dragged over
-  const [fuelFilter, setFuelFilter] = useState("");
-  const [holdFilter, setHoldFilter] = useState(false);
+  const [fuelFilter, setFuelFilter] = useSticky("fuel", "");
+  const [holdFilter, setHoldFilter] = useSticky("hold", false);
   const navigate = useNavigate();
 
   const handleDispatchUpload = async (file, order) => {
