@@ -166,8 +166,9 @@ async function makeBill(order, message, read = {}) {
   let feeNote = "";
   const noTitle = order.titleStatus === "No Title" || /NO TITLE/i.test(read.stampText || "");
   if (noTitle && /baltimore/i.test(order.pol || "") && !row.lineItems.some((l) => /title/i.test(l.description || ""))) {
-    const fee = NO_TITLE_FEE[read.terminal];
-    if (fee) { row.lineItems.push({ description: "NO TITLE", amount: fee }); feeNote = ` Includes the ${read.terminal} no-title fee of $${fee.toFixed(2)}.`; }
+    // What the stamped form says was paid beats the usual price list
+    const fee = read.paid >= 20 && read.paid <= 200 ? read.paid : NO_TITLE_FEE[read.terminal];
+    if (fee) { row.lineItems.push({ description: "NO TITLE", amount: fee }); feeNote = ` Includes the ${read.terminal || "terminal"} no-title fee of $${fee.toFixed(2)}.`; }
     else feeNote = " This is a no-title car at Baltimore but the stamp doesn't say APS or Tartan, so no no-title fee was added (APS $47.50, Tartan $75): add it by hand.";
   }
   // A copy of the sheet goes with the bill, as the button's parse step does

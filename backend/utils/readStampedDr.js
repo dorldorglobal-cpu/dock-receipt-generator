@@ -54,8 +54,10 @@ function analyse(text) {
   const strong = !!dated || noTitleStamp; // a lone RECEIVED needs a date or terminal mark beside it
   const stamped = isDockReceipt && (strong || marks.length >= 2);
   // Which Baltimore terminal stamped it (they charge different no-title fees)
-  const terminalName = /\bAPS\b/.test(stripped) ? "APS" : /\bTARTAN\b/.test(stripped) ? "TARTAN" : "";
-  return { isDockReceipt, stamped, stampText: marks.join(" | ").slice(0, 120), vin, refNumber, terminal: terminalName, text: t };
+  // Tartan's stamp reads "LOGISTEC" (its operator name) and the form is printed "*** PAID $75 ***"
+  const terminalName = /\bAPS\b/.test(stripped) ? "APS" : /\bTARTAN\b|\bLOGISTEC\b/.test(stripped) ? "TARTAN" : "";
+  const paid = parseFloat(((stripped.match(/\bPAID\s*\$\s*(\d{2,3}(?:\.\d{2})?)\b/) || [])[1]) || "") || 0;
+  return { isDockReceipt, stamped, stampText: marks.join(" | ").slice(0, 120), vin, refNumber, terminal: terminalName, paid, text: t };
 }
 
 /**
