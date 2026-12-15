@@ -30,3 +30,21 @@ export function polFromText(text) {
 export function portLineFromDelivery(name, city = "") {
   return { line: lineFromText(name), pol: polFromText(name) || polFromText(city) };
 }
+
+// Pick which of several same-line, same-port address-book terminals an order means,
+// from the delivery terminal saved on it. A full-name match wins; only then single
+// words, and never generic ones: "TRADEPOINT" contains "POINT", which used to
+// send Trade Point orders to "SOUTH LOCUST POINT" (#14657).
+export function pickTerminal(candidates, saved) {
+  const squash = s => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const nickname = p => String(p.companyName || "").toUpperCase().split("(")[1]?.split(")")[0] || "";
+  const words = s => String(s || "").toUpperCase().split(/[^A-Z0-9]+/);
+  const want = squash(saved);
+  if (!want) return candidates[0] || null;
+  const savedWords = new Set(words(saved));
+  return candidates.find(p => squash(p.companyName) === want)
+    || candidates.find(p => want.includes(squash(p.companyName)))
+    || candidates.find(p => squash(nickname(p)) && want.includes(squash(nickname(p))))
+    || candidates.find(p => words(nickname(p)).some(w => w.length > 3 && !["POINT", "PORT", "TERMINAL"].includes(w) && savedWords.has(w)))
+    || candidates[0] || null;
+}

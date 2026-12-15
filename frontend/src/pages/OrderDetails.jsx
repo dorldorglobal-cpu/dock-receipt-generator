@@ -2,7 +2,7 @@
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { authUrl } from "../lib/auth";
 import { findTowRate } from "../lib/towRates";
-import { portLineFromDelivery, lineFromText, polFromText } from "../lib/ports";
+import { portLineFromDelivery, lineFromText, polFromText, pickTerminal } from "../lib/ports";
 import { VendorAcct } from "../components/VendorAcct";
 import CdListingButton from "../components/CdListingButton";
 
@@ -1678,14 +1678,7 @@ export default function OrderDetails() {
         const city = (p.city        || "").toUpperCase();
         return name.includes(lineKey) && (name.includes(polKey) || city.includes(polKey));
       });
-      if (!candidates.length) return null;
-      // Prefer the entry whose name best matches what's saved on the order
-      if (savedDelivery && candidates.length > 1) {
-        const exact = candidates.find(p => savedDelivery.includes((p.companyName || "").toUpperCase()) ||
-          (p.companyName || "").toUpperCase().split("(")[1]?.replace(")","").trim().split(" ").some(w => w.length > 3 && savedDelivery.includes(w)));
-        if (exact) return exact;
-      }
-      return candidates[0];
+      return pickTerminal(candidates, savedDelivery);
     })() : null;
 
     const payload = {
@@ -2279,13 +2272,7 @@ export default function OrderDetails() {
         const city = (p.city        || "").toUpperCase();
         return name.includes(lineKey) && (name.includes(polKey) || city.includes(polKey));
       });
-      if (!candidates.length) return null;
-      if (savedDelivery2 && candidates.length > 1) {
-        const exact = candidates.find(p => savedDelivery2.includes((p.companyName || "").toUpperCase()) ||
-          (p.companyName || "").toUpperCase().split("(")[1]?.replace(")","").trim().split(" ").some(w => w.length > 3 && savedDelivery2.includes(w)));
-        if (exact) return exact;
-      }
-      return candidates[0];
+      return pickTerminal(candidates, savedDelivery2);
     })() : null;
     const payload = {
       ...base,
