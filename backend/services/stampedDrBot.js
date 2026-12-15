@@ -20,8 +20,8 @@ const { fromCarrier } = require("../utils/carrierSignal");
 const { applyDispatchRows, parseDispatchSheet } = require("../utils/dispatchBill");
 const { compareVin } = require("./titlePhotoBot");
 
-// Only emails from the switch-on point; earlier ones were handled by hand
-const START = Date.parse("2026-12-15T00:00:00Z");
+// Only emails that arrive after the switch-on point; nothing older is ever looked at
+const START = Date.parse("2026-12-15T16:00:00Z"); // 11 AM Eastern, Dec 15: nothing older is looked at
 const MAX_ATTEMPTS = 3;
 const SELF = () => (process.env.GMAIL_USER || "dorldorglobal@gmail.com").toLowerCase();
 
@@ -144,7 +144,8 @@ async function makeBill(order, message) {
   const sheets = (order.files || []).filter((f) => f.label === "Dispatch" && f.driveFileId);
   const sheet = sheets[sheets.length - 1];
   if (!sheet) return "No bill: the order has no Dispatch sheet.";
-  if (await Expense.exists({ sourceFileId: sheet.driveFileId })) return "Bill already made for this dispatch sheet.";
+  // Any towing bill on the order (made by hand or from this sheet) means the trucker is already billed
+  if (await Expense.exists({ $or: [{ sourceFileId: sheet.driveFileId }, { orderId: order._id, category: "Towing / Transport" }, { orderRef: order.refNumber, category: "Towing / Transport" }] })) return "Bill not created: the order already has a trucker bill.";
 
   const { buffer } = await dispatchText(sheet);
   const sheetText = (await require("pdf-parse")(buffer)).text;
@@ -222,6 +223,8 @@ async function handle(gmail, id) {
       return await done("held", m.why);
     }
     const order = m.order;
+    // Already has its stamped DR (filed by hand or earlier): nothing to do, no bill either
+    if ((order.files || []).some((f) => f.label === "Stamped DR")) return await done("none", `order ${order.refNumber} already has a Stamped DR`, order.refNumber);
     const filed = await fileDr(order, hit.file, hit.read);
     const fresh = await Order.findById(order._id);
     const bill = await makeBill(fresh, message);
