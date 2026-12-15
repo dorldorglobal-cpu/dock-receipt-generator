@@ -191,6 +191,8 @@ async function handle(gmail, id) {
   const from = hdr(headers, "from");
   const fromAddress = (from.match(/[^\s<>"]+@[^\s<>"]+/) || [""])[0].toLowerCase();
   if (AUTOMATED.test(fromAddress)) return null;
+  // The dock receipts we email out ("14664 Dock Receipt 2023 LEXUS…", usually Bcc'd to the trucker) are never stamped ones
+  if (fromAddress === SELF() && (hdr(headers, "bcc") || /^\s*(re:\s*|fwd?:\s*)*\d{5}\s+dock\s*rec/i.test(subject))) return null;
   const attachments = attachmentsOf(msg.payload).slice(0, 5);
   if (!attachments.length) return null;
 

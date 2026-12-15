@@ -37,8 +37,8 @@ function analyse(text) {
   const refNumber = (t.match(/REFERENCE\s*NO\.?\W{0,40}?\b(\d{5})\b/) || [])[1] || "";
 
   // The form's own boilerplate and numeric dates are removed before looking for stamp marks
-  const stripped = t.replace(/RECEIVED\s+THE\s+ABOVE[\s\S]{0,260}?INSPECTED\s+AT\s+ANY\s+OF\s+ITS\s+OFFICES\.?/g, " ")
-    .replace(/RECEIVED\s+THE\s+ABOVE/g, " ");
+  // The form prints "RECEIVED THE ABOVE DESCRIBED GOODS…" and "…GOODS ARE RECEIVED, COPIES OF WHICH…": drop those lines
+  const stripped = t.split("\n").filter((l) => !/RECEIVED\s+THE\s+ABOVE|ARE\s+RECEIVED|COPIES\s+OF|SUBJECT\s+TO\s*ALL|RECEIPT\s+AND\s+BILL|CONSTITUTE|INSPECTED\s+AT/.test(l)).join("\n");
   const marks = [];
   const dated = stripped.match(new RegExp(`\\b${MONTH}\\.?\\s*\\d{1,2}\\s*,?\\s*(?:20)?\\d{2}\\b`)); // DEC 14 2026
   if (dated) marks.push(dated[0].replace(/\s+/g, " "));
@@ -50,8 +50,8 @@ function analyse(text) {
   const noTitleStamp = (stripped.match(/\bNO\s+TITLE\b/g) || []).length >= 2;
   if (noTitleStamp) marks.push("NO TITLE stamp");
 
-  // A date stamp, RECEIVED or NO TITLE stamp is enough; a bare terminal name needs a second sign
-  const strong = !!dated || !!received || noTitleStamp;
+  // A month-name date or NO TITLE stamp is enough; RECEIVED or a terminal name alone needs a second sign
+  const strong = !!dated || noTitleStamp; // a lone RECEIVED needs a date or terminal mark beside it
   const stamped = isDockReceipt && (strong || marks.length >= 2);
   return { isDockReceipt, stamped, stampText: marks.join(" | ").slice(0, 120), vin, refNumber, text: t };
 }
