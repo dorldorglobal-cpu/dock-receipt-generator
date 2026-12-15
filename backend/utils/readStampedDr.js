@@ -53,7 +53,9 @@ function analyse(text) {
   // A month-name date or NO TITLE stamp is enough; RECEIVED or a terminal name alone needs a second sign
   const strong = !!dated || noTitleStamp; // a lone RECEIVED needs a date or terminal mark beside it
   const stamped = isDockReceipt && (strong || marks.length >= 2);
-  return { isDockReceipt, stamped, stampText: marks.join(" | ").slice(0, 120), vin, refNumber, text: t };
+  // Which Baltimore terminal stamped it (they charge different no-title fees)
+  const terminalName = /\bAPS\b/.test(stripped) ? "APS" : /\bTARTAN\b/.test(stripped) ? "TARTAN" : "";
+  return { isDockReceipt, stamped, stampText: marks.join(" | ").slice(0, 120), vin, refNumber, terminal: terminalName, text: t };
 }
 
 /**

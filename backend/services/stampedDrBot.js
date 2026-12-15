@@ -140,7 +140,10 @@ async function dispatchText(file) {
  * The trucker's bill, made from the order's latest Dispatch sheet like the order page's button does.
  * Returns a sentence saying what happened.
  */
-async function makeBill(order, message) {
+// Baltimore terminals charge a no-title delivery fee, which the driver usually pays: it goes on the bill
+const NO_TITLE_FEE = { APS: 47.5, TARTAN: 75 };
+
+async function makeBill(order, message, read = {}) {
   const sheets = (order.files || []).filter((f) => f.label === "Dispatch" && f.driveFileId);
   const sheet = sheets[sheets.length - 1];
   if (!sheet) return "No bill: the order has no Dispatch sheet.";
@@ -158,7 +161,15 @@ async function makeBill(order, message) {
   if (row.vin && order.vin && compareVin(row.vin, order.vin) === "mismatch") return `No bill: the dispatch sheet VIN ${row.vin} isn't this order's VIN.`;
   // The same extra driver fees the button adds
   const fees = order.charges?.driverFees || [];
-  if (fees.length) row.lineItems = fees.map((f) => ({ description: f.description, amount: f.amount }));
+  row.lineItems = fees.map((f) => ({ description: f.description, amount: f.amount }));
+  // No-title car delivered to a Baltimore terminal: add that terminal's fee (APS $47.50, Tartan $75)
+  let feeNote = "";
+  const noTitle = order.titleStatus === "No Title" || /NO TITLE/i.test(read.stampText || "");
+  if (noTitle && /baltimore/i.test(order.pol || "") && !row.lineItems.some((l) => /title/i.test(l.description || ""))) {
+    const fee = NO_TITLE_FEE[read.terminal];
+    if (fee) { row.lineItems.push({ description: "NO TITLE", amount: fee }); feeNote = ` Includes the ${read.terminal} no-title fee of $${fee.toFixed(2)}.`; }
+    else feeNote = " This is a no-title car at Baltimore but the stamp doesn't say APS or Tartan, so no no-title fee was added (APS $47.50, Tartan $75): add it by hand.";
+  }
   // A copy of the sheet goes with the bill, as the button's parse step does
   try {
     const folderId = await getOrCreateFolder("DDG Expenses", "root");
@@ -170,7 +181,7 @@ async function makeBill(order, message) {
   if (!r.created) return `No bill: ${r.skipped.join("; ") || "nothing to create"}.`;
   const total = row.total + (row.lineItems || []).reduce((s, l) => s + Number(l.amount || 0), 0);
   await Order.updateOne({ _id: order._id }, { $push: { timeline: { action: "Trucker Bill Created", details: `$${total.toFixed(2)} bill for ${row.carrier || order.dispatchCarrier || "the carrier"} created automatically from the dispatch sheet when the stamped DR arrived.`, createdAt: new Date() } } });
-  return `Trucker bill created: $${total.toFixed(2)} for ${row.carrier || order.dispatchCarrier || "the carrier"} (unpaid, queued to pay).`;
+  return `Trucker bill created: $${total.toFixed(2)} for ${row.carrier || order.dispatchCarrier || "the carrier"} (unpaid, queued to pay).${feeNote}`;
 }
 
 /** Claim an email so a restart or a second server can't handle it twice; retries failed ones. */
@@ -227,7 +238,7 @@ async function handle(gmail, id) {
     if ((order.files || []).some((f) => f.label === "Stamped DR")) return await done("none", `order ${order.refNumber} already has a Stamped DR`, order.refNumber);
     const filed = await fileDr(order, hit.file, hit.read);
     const fresh = await Order.findById(order._id);
-    const bill = await makeBill(fresh, message);
+    const bill = await makeBill(fresh, message, hit.read);
     await notifyMe(`STAMPED DR FILED – #${order.refNumber}${bill.startsWith("Trucker bill created") ? " + BILL" : ""}`,
       [`Order ${order.refNumber} (${[order.year, order.make, order.model].filter(Boolean).join(" ")}, VIN ${order.vin || "—"})`,
         `From: ${from}  —  "${subject}"`,
