@@ -353,6 +353,11 @@ if (process.env.RENDER && process.env.TITLE_PHOTO_BOT !== "off" && process.env.G
   require("./services/titlePhotoBot").startTitlePhotoBot();
 }
 
+// ── Missing docs bot: the lines' missing-title lists → email of what's sent vs waiting (live server only) ──
+if (process.env.RENDER && process.env.MISSING_DOCS_BOT !== "off" && process.env.GMAIL_READ_REFRESH_TOKEN) {
+  require("./services/missingDocsBot").startMissingDocsBot();
+}
+
 // ── Start AES ITN poller (pulls ITNs back via the WebLink Inquiry API) ─────────
 if (process.env.AES_ITN_POLLER === "on") {
   const { startAesItnPoller } = require("./services/aesItnPoller");
