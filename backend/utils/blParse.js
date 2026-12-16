@@ -63,7 +63,7 @@ async function readBL(buffer) {
 
 /** Claude's reading on top of the pattern-based one; falls back to `basic` if Claude can't be used. */
 async function parseWithClaude(buffer, basic) {
-  if (!process.env.ANTHROPIC_API_KEY) return basic;
+  if (!process.env.ANTHROPIC_API_KEY) return { ...basic, aiError: "ANTHROPIC_API_KEY is not set on the server" };
   try {
     const ai = await readBL(buffer);
     const merged = { ...basic };
@@ -75,7 +75,7 @@ async function parseWithClaude(buffer, basic) {
     return merged;
   } catch (e) {
     console.warn("[blParse] Claude read failed, using pattern parse:", e.message);
-    return basic;
+    return { ...basic, aiError: String(e.message).slice(0, 200) };
   }
 }
 

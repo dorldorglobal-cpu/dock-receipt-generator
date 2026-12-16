@@ -1626,6 +1626,19 @@ function parseBLText(text, filename = "") {
     }
   }
 
+  // ── Maersk waybill: each label on its own line, value on the next ────────────
+  const isMaersk = /\bMAEU\b|MAERSK\s+(?:BILL OF LADING|A\/S)/i.test(t);
+  if (isMaersk) {
+    const below = (label) => {
+      const i = lines.findIndex(l => label.test(l));
+      return i >= 0 ? (lines[i + 1] || "") : "";
+    };
+    vessel = below(/^Vessel$/i) || vessel;
+    voyage = below(/^Voyage\s+No\.?$/i) || voyage;
+    pol    = below(/^Port of Loading$/i) || pol;
+    pod    = below(/^Port of Discharge$/i) || pod;
+  }
+
   // ── Combine vessel + voyage for display ──────────────────────────────────────
   const vesselFull = vessel && voyage ? `${vessel} ${voyage}` : vessel;
 
@@ -1642,7 +1655,7 @@ function parseBLText(text, filename = "") {
   if      (/^NYC/i.test(bn))              shippingLine = "ARKAS";
   else if (/^233/.test(bn))               shippingLine = "OOCL";
   else if (/^(NAM|CMAU)/i.test(bn))       shippingLine = "CMA CGM";
-  else if (/^27[24]/.test(bn))            shippingLine = "MAERSK";
+  else if (/^27[24]/.test(bn) || isMaersk) shippingLine = "MAERSK";
   else if (/^(HLCU|HLCB)/i.test(bn) || isHapag) shippingLine = "HAPAG LLOYD";
 
   return {

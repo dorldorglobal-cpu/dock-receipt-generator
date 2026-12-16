@@ -1829,6 +1829,9 @@ export default function Containers() {
                     <div style={{ background:"rgba(124,58,237,0.12)", border:"1px solid rgba(124,58,237,0.35)",
                       borderRadius:10, padding:16, marginBottom:16 }}>
                       <div style={{ fontWeight:700, fontSize:13, color:"#a78bfa", marginBottom:10 }}>📋 Parsed from document — edit if needed, then Apply</div>
+                      {parsedBL.aiError && (
+                        <div style={{ fontSize:11, color:"#f59e0b", marginBottom:10 }}>⚠️ Claude couldn't read it, showing the basic parse: {parsedBL.aiError}</div>
+                      )}
                       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:"8px 16px", fontSize:12 }}>
                         {[
                           ["bookingNumber",   "Booking #"],
