@@ -9,6 +9,7 @@ const AddressBook   = require("../models/AddressBook");
 const { getGmailAccessToken } = require("../utils/gmail");
 const { WAREHOUSES, findWarehouse } = require("../utils/warehouses");
 const { b64lines } = require("../utils/mime");
+const { parseWithClaude } = require("../utils/blParse");
 const { syncLoadOrders } = require("../utils/loadStatus");
 const {
   drive,
@@ -1249,9 +1250,9 @@ router.post("/:id/upload", upload.single("file"), async (req, res) => {
       try {
         const pdfParse = require("pdf-parse");
         const buf  = fs.readFileSync(req.file.path);
-        const data = await pdfParse(buf);
-        const rawText = data.text || "";
+        const rawText = (await pdfParse(buf).catch(() => ({}))).text || "";
         parsed = { ...parseBLText(rawText, req.file.originalname), _rawLines: rawText.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).slice(0,80) };
+        if (!/^(Title|Invoice)$/.test(req.body.label || "")) parsed = await parseWithClaude(buf, parsed);
       } catch (_) { /* non-fatal */ }
     }
 
@@ -1361,13 +1362,13 @@ router.post("/:id/parse-bl-file", upload.single("file"), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: "No file" });
 
     // Use pdf-parse if PDF, otherwise read as text
-    let text = "";
+    let text = "", pdf = null;
     try {
       if (req.file.mimetype === "application/pdf") {
         const pdfParse = require("pdf-parse");
         const buf  = fs.readFileSync(req.file.path);
-        const data = await pdfParse(buf);
-        text = data.text || "";
+        pdf = buf;
+        text = (await pdfParse(buf).catch(() => ({}))).text || "";
       } else {
         text = fs.readFileSync(req.file.path, "utf8");
       }
@@ -1375,8 +1376,8 @@ router.post("/:id/parse-bl-file", upload.single("file"), async (req, res) => {
       try { fs.unlinkSync(req.file.path); } catch (_) {}
     }
 
-    const parsed = { ...parseBLText(text, req.file.originalname), _rawLines: text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).slice(0,80) };
-    res.json(parsed);
+    const basic = { ...parseBLText(text, req.file.originalname), _rawLines: text.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).slice(0,80) };
+    res.json(pdf ? await parseWithClaude(pdf, basic) : basic);
   } catch (e) {
     console.error("[ContainerLoad] parse-bl-file error:", e.message);
     res.status(500).json({ error: e.message });
