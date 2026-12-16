@@ -1091,6 +1091,49 @@ function parseIAAReceipt(text, lines, vin, vehicle) {
   };
 }
 
+// ── AutoBidMaster invoice (Copart cars bought through them) ────────────────
+// The only addresses printed are their bank's, their office's and the buyer's: the car
+// is at the "PhyYard: 385 MI - Wayland" yard, whose street and ZIP come from the address book.
+async function parseAbmInvoice(text, vin, vehicle) {
+  const get = (rx) => clean((text.match(rx) || [])[1]);
+  const yard = text.match(/PhyYard:\s*\d+\s+([A-Z]{2})\s*-\s*([^\n]+)/i)
+    || text.match(/SalYard:\s*\d+\s+([A-Z]{2})\s*-\s*([^\n]+)/i);
+  const pickupState = cleanUpper(yard?.[1]);
+  const pickupCity = cleanUpper(yard?.[2]);
+  const onFile = pickupCity ? await yardAddress(pickupCity, pickupState) : null;
+  const car = text.match(/Vehicle:\s*(\d{4})\s+(\S+)\s+([^\n]+)/i);
+  const pickupName = pickupCity ? `COPART ${pickupCity} ${pickupState}` : "COPART";
+  return {
+    customerName: get(/Member:[ \t]*([^\n]+)/),
+    customerPhone: "",
+    customerEmail: "",
+    vin,
+    year: car?.[1] || vehicle.year,
+    make: cleanUpper(car?.[2]) || vehicle.make,
+    model: cleanUpper(car?.[3]) || vehicle.model,
+    color: get(/Color:[ \t]*([^\n]+)/i),
+    fuelType: vehicle.fuelType || "",
+    lotNumber: get(/Lot\s*#\s*(\d{5,12})/i),
+    buyerNumber: "",
+    pickupLocation: pickupName,
+    pickupName,
+    pickupAddress: cleanUpper(onFile?.address),
+    pickupCity,
+    pickupState,
+    pickupZip: clean(onFile?.postalCode),
+  };
+}
+
+// The Copart yard saved in the address book for that city; null if there's none
+async function yardAddress(city, state) {
+  const exact = (s) => new RegExp(`^${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+  try {
+    return await require("../models/AddressBook")
+      .findOne({ type: "auction", companyName: /copart/i, city: exact(city), state: exact(state) })
+      .select("address postalCode").lean();
+  } catch { return null; }
+}
+
 // ── Buyer Receipt parser (Copart / IAAI) ──────────────────────────────────
 // Copart PDFs have 3 columns: [MEMBER/Customer] [PHYSICAL ADDRESS OF LOT] [SELLER]
 // pdf-parse merges them left-to-right, producing lines like:
@@ -1233,6 +1276,8 @@ async function parseBuyerReceipt(filePath) {
 
   const vin = findVin(text);
   const vehicle = extractVehicleData(text);
+
+  if (/AutoBidMaster/i.test(text) && /(Phy|Sal)Yard:/i.test(text)) return parseAbmInvoice(text, vin, vehicle);
 
   // ── Route to IAA parser if this is an IAA / Insurance Auto Auctions receipt ──
   // Use multiple signals because some PDFs render the header logo as an image
