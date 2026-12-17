@@ -32,13 +32,14 @@ const shortDay = (d) => d ? `${d.getUTCMonth() + 1}/${d.getUTCDate()}` : "";
 const ACTIVE = { $nin: ["Completed", "Canceled"] };
 const PRE_SAIL = ["New Order", "Awaiting Pickup", "Picked Up", "Delivered", "Waiting to Sail", "Problem / Hold"];
 const ORDER_FIELDS = "refNumber year make model vehicleYearMakeModel vin customerName status createdAt cutoffDate pod shippingLine " +
-  "dispatchMethod titleStatus files.label holds release arrivalDate vessel voyage";
+  "dispatchMethod titleStatus files.label holds release arrivalDate vessel voyage buyerNumber lotNumber";
 
 /** → { date, sections: [{ key, title, note, cols, rows: [{ ref, orderId, cells: [] }], total? }] } */
 async function buildDigest() {
   const today = easternToday();
   const sections = [];
-  const row = (o, cells) => ({ ref: o.refNumber || "", orderId: o._id ? String(o._id) : "", cells });
+  const row = (o, cells) => ({ ref: o.refNumber || "", orderId: o._id ? String(o._id) : "", cells: [o.buyerNumber || "—", o.lotNumber || "—", ...cells] });
+  const BL = ["Buyer #", "Lot #"];   // inserted after the Order column so each car can be looked up at the auction
 
   // 1. Bills that look wrong (possible duplicate, canceled order, price well above usual)
   const flagged = await flaggedOpenBills();
@@ -71,7 +72,7 @@ async function buildDigest() {
     .map(o => ({ o, age: daysAgo(o.createdAt, today) })).sort((a, b) => b.age - a.age);
   sections.push({
     key: "dispatch", title: "🚚 Not dispatched yet", note: "Orders still in New Order.",
-    cols: ["Order", "Customer", "Vehicle", "Waiting"],
+    cols: ["Order", ...BL, "Customer", "Vehicle", "Waiting"],
     rows: notDispatched.map(({ o, age }) => row(o, [o.customerName || "—", vehicleOf(o), `${age}d`])),
   });
 
@@ -80,7 +81,7 @@ async function buildDigest() {
     .map(o => ({ o, age: daysAgo(o.createdAt, today) })).filter(x => x.age > 7).sort((a, b) => b.age - a.age);
   sections.push({
     key: "pickup", title: "⏳ Awaiting pickup over 7 days", note: "Dispatched, but the trucker hasn't picked up.",
-    cols: ["Order", "Customer", "Vehicle", "Order age"],
+    cols: ["Order", ...BL, "Customer", "Vehicle", "Order age"],
     rows: slowPickup.map(({ o, age }) => row(o, [o.customerName || "—", vehicleOf(o), `${age}d`])),
   });
 
@@ -90,7 +91,7 @@ async function buildDigest() {
     .sort((a, b) => a.d - b.d);
   sections.push({
     key: "cutoff", title: "📄 Cutoff soon — no dock receipt", note: "Cutoff within 5 days (or in the last week) and no Dock Receipt on the order.",
-    cols: ["Order", "Vehicle", "Line / POD", "Cutoff"],
+    cols: ["Order", ...BL, "Vehicle", "Line / POD", "Cutoff"],
     rows: cutoffSoon.map(({ o, d }) => row(o, [vehicleOf(o), [o.shippingLine, o.pod].filter(Boolean).join(" → "),
       d < today ? `${shortDay(d)} (passed)` : d - today === 0 ? "today" : shortDay(d)])),
   });
@@ -100,7 +101,7 @@ async function buildDigest() {
   const noTitle = orders.filter(o => o.titleStatus && o.titleStatus !== "Title" && !["Sailed", "Arrived", "Paid", "Completed"].includes(o.status));
   sections.push({
     key: "titles", title: "📑 Titles missing", note: "Open orders marked No Title or Pending.",
-    cols: ["Order", "Customer", "Vehicle", "Status"],
+    cols: ["Order", ...BL, "Customer", "Vehicle", "Status"],
     rows: noTitle.map(o => row(o, [o.customerName || "—", vehicleOf(o), `${o.titleStatus} · ${o.status}`])),
   });
 
@@ -108,7 +109,7 @@ async function buildDigest() {
   const noCtn = orders.filter(o => /COTONOU/i.test(o.pod || "") && ["Waiting to Sail", "Sailed", "Arrived"].includes(o.status) && !hasFile(o, "CTN"));
   sections.push({
     key: "ctn", title: "🇧🇯 Cotonou — no CTN", note: "The CTN has to go with the invoice and Draft BL.",
-    cols: ["Order", "Customer", "Vehicle", "Status"],
+    cols: ["Order", ...BL, "Customer", "Vehicle", "Status"],
     rows: noCtn.map(o => row(o, [o.customerName || "—", vehicleOf(o), o.status])),
   });
 
@@ -130,7 +131,7 @@ async function buildDigest() {
   }
   sections.push({
     key: "releases", title: "🔓 Releases", note: "Held releases, paid cars with no release request, and requests with no answer after 3 days.",
-    cols: ["Order", "Customer", "Line", "What"], rows: relRows,
+    cols: ["Order", ...BL, "Customer", "Line", "What"], rows: relRows,
   });
 
   // 8. Overdue invoices (same customers the reminder emails cover)
@@ -139,11 +140,13 @@ async function buildDigest() {
     .filter(i => !isExcludedCustomer(i.customerName))
     .map(i => ({ i, owed: Math.max(0, (i.total || 0) - (i.payments || []).reduce((s, p) => s + (p.amount || 0), 0)) }))
     .filter(x => x.owed > 0.005);
+  const ovOrders = await Order.find({ _id: { $in: overdue.map(x => x.i.orderId).filter(Boolean) } }).select("buyerNumber lotNumber").lean();
+  const ovById = new Map(ovOrders.map(o => [String(o._id), o]));
   sections.push({
     key: "overdue", title: "💰 Overdue invoices", note: "Past due and not fully paid (Dor Ldor Global Ghana left out).",
-    cols: ["Order", "Customer", "Owed", "Days late"],
+    cols: ["Order", ...BL, "Customer", "Owed", "Days late"],
     rows: overdue.map(({ i, owed }) => ({ ref: i.orderRef || "", orderId: i.orderId ? String(i.orderId) : "",
-      cells: [i.customerName || "—", fmt$(owed), `${daysAgo(i.dueDate, today)}d`] })),
+      cells: [ovById.get(String(i.orderId))?.buyerNumber || "—", ovById.get(String(i.orderId))?.lotNumber || "—", i.customerName || "—", fmt$(owed), `${daysAgo(i.dueDate, today)}d`] })),
     total: overdue.length ? `${fmt$(overdue.reduce((s, x) => s + x.owed, 0))} owed` : "",
   });
 
@@ -154,16 +157,16 @@ async function buildDigest() {
     .sort((a, b) => new Date(a.h.createdAt) - new Date(b.h.createdAt));
   sections.push({
     key: "holds", title: "🚩 Open problems / holds", note: "Unresolved holds on open orders, oldest first.",
-    cols: ["Order", "Customer", "Hold", "Open"],
+    cols: ["Order", ...BL, "Customer", "Hold", "Open"],
     rows: holds.map(({ o, h }) => row(o, [o.customerName || "—", (h.note && h.note.toUpperCase() !== h.holdType.toUpperCase()) ? `${h.holdType}: ${h.note}` : h.holdType, `${daysAgo(h.createdAt, today)}d`])),
   });
 
   return { date: today, sections };
 }
 
-const MAX_ROWS = 25;
+const MAX_ROWS_EMAIL = 25;
 
-function digestHtml({ date, sections }, appUrl = "") {
+function digestHtml({ date, sections }, appUrl = "", MAX_ROWS = MAX_ROWS_EMAIL) {
   const link = (r) => r.orderId && appUrl ? `<a href="${esc(appUrl)}/orders/${esc(r.orderId)}" style="color:#2563eb;text-decoration:none">${esc(r.ref || "—")}</a>` : esc(r.ref || "—");
   const td = "padding:5px 8px;border-bottom:1px solid #eee;vertical-align:top";
   const withItems = sections.filter(s => s.rows.length);
