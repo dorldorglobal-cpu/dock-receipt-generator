@@ -108,12 +108,14 @@ async function buildDigest() {
     const d = f.date ? ` ${shortDay(parseDay(f.date))}` : "";
     if (f.step === "Shipped to us") return `📬 Shipped${d}${f.tracking ? ` · trk ${f.tracking}` : ""}`;
     if (f.step === "Received") return `📥 Received${d} — send to customs`;
-    return "";
+    return f.note ? `⏳ ${f.note}` : "";
   };
   sections.push({
     key: "titles", title: "📑 Titles missing", note: "Open orders marked No Title or Pending. Cars with nothing sent come first; shipped = in the mail; received = ready to send to customs.",
     cols: ["Order", ...BL, "Customer", "Vehicle", "Status"],
-    rows: noTitle.map(o => row(o, [o.customerName || "—", vehicleOf(o), [`${o.titleStatus} · ${o.status}`, flowText(o)].filter(Boolean).join(" · ")])),
+    rows: noTitle.map(o => ({ ...row(o, [o.customerName || "—", vehicleOf(o), [`${o.titleStatus} · ${o.status}`, flowText(o)].filter(Boolean).join(" · ")]),
+      bg: o.titleFlow?.step === "Shipped to us" ? "#e3f5e8" : o.titleFlow?.step === "Received" ? "#e1ecff" : o.titleFlow?.note ? "#fff1cc" : "#fde4e4" })),
+    legend: "🟥 nothing known yet · 🟨 Copart says in progress · 🟩 shipped to us (tracking) · 🟦 received, send to customs",
   });
 
   // 6. Cotonou with no CTN
@@ -184,10 +186,10 @@ function digestHtml({ date, sections }, appUrl = "", MAX_ROWS = MAX_ROWS_EMAIL) 
   const summary = withItems.map(s => `<li>${esc(s.title)} — <strong>${s.rows.length}</strong>${s.total ? ` (${esc(s.total)})` : ""}</li>`).join("");
   const body = withItems.map(s => `
     <h3 style="margin:22px 0 2px;font-size:15px">${esc(s.title)} <span style="color:#888;font-weight:normal">(${s.rows.length}${s.total ? ` · ${esc(s.total)}` : ""})</span></h3>
-    <div style="color:#666;font-size:12px;margin-bottom:6px">${esc(s.note)}</div>
+    <div style="color:#666;font-size:12px;margin-bottom:6px">${esc(s.note)}</div>${s.legend ? `<div style="font-size:12px;margin-bottom:6px">${esc(s.legend)}</div>` : ""}
     <table style="border-collapse:collapse;font-size:13px;width:100%">
       <tr style="background:#f4f4f4">${s.cols.map(c => `<th style="padding:5px 8px;text-align:left;font-size:11px;color:#555">${esc(c)}</th>`).join("")}</tr>
-      ${s.rows.slice(0, MAX_ROWS).map(r => `<tr><td style="${td};white-space:nowrap">${link(r)}</td>${r.cells.map(c => `<td style="${td}">${esc(c)}</td>`).join("")}</tr>`).join("")}
+      ${s.rows.slice(0, MAX_ROWS).map(r => `<tr${r.bg ? ` style="background:${r.bg}"` : ""}><td style="${td};white-space:nowrap">${link(r)}</td>${r.cells.map(c => `<td style="${td}">${esc(c)}</td>`).join("")}</tr>`).join("")}
     </table>
     ${s.rows.length > MAX_ROWS ? `<div style="font-size:12px;color:#888;margin-top:4px">+ ${s.rows.length - MAX_ROWS} more</div>` : ""}`).join("");
   const day = date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });

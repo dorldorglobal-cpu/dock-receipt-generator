@@ -204,6 +204,7 @@ const orderSchema = new mongoose.Schema(
       step:     { type: String, enum: ["", "Shipped to us", "Received", "Sent to customs"], default: "" },
       date:     { type: String, default: "" },   // YYYY-MM-DD the step happened
       tracking: { type: String, default: "" },
+      note:     { type: String, default: "" },   // free text, e.g. what Copart says while nothing is shipped yet
       updatedAt: { type: Date },
     },
 
