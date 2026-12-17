@@ -32,7 +32,7 @@ const shortDay = (d) => d ? `${d.getUTCMonth() + 1}/${d.getUTCDate()}` : "";
 const ACTIVE = { $nin: ["Completed", "Canceled"] };
 const PRE_SAIL = ["New Order", "Awaiting Pickup", "Picked Up", "Delivered", "Waiting to Sail", "Problem / Hold"];
 const ORDER_FIELDS = "refNumber year make model vehicleYearMakeModel vin customerName status createdAt cutoffDate pod shippingLine " +
-  "dispatchMethod titleStatus files.label holds release arrivalDate vessel voyage buyerNumber lotNumber";
+  "dispatchMethod titleStatus files.label holds release arrivalDate vessel voyage buyerNumber lotNumber titleFlow";
 
 /** → { date, sections: [{ key, title, note, cols, rows: [{ ref, orderId, cells: [] }], total? }] } */
 async function buildDigest() {
@@ -98,11 +98,22 @@ async function buildDigest() {
 
   // 5. Titles missing
   // Sailed or later had a title (utils/titleAuto.js sets those to Title hourly)
-  const noTitle = orders.filter(o => o.titleStatus && o.titleStatus !== "Title" && !["Sailed", "Arrived", "Paid", "Completed"].includes(o.status));
+  const noTitleAll = orders.filter(o => o.titleStatus && o.titleStatus !== "Title" && !["Sailed", "Arrived", "Paid", "Completed"].includes(o.status));
+  // Title already sent on to customs = handled, off the list
+  const noTitle = noTitleAll.filter(o => o.titleFlow?.step !== "Sent to customs");
+  const flowRank = { "": 0, "Shipped to us": 1, Received: 2 };
+  noTitle.sort((a, b) => (flowRank[a.titleFlow?.step || ""] - flowRank[b.titleFlow?.step || ""]) || (a.refNumber > b.refNumber ? 1 : -1));
+  const flowText = (o) => {
+    const f = o.titleFlow || {};
+    const d = f.date ? ` ${shortDay(parseDay(f.date))}` : "";
+    if (f.step === "Shipped to us") return `📬 Shipped${d}${f.tracking ? ` · trk ${f.tracking}` : ""}`;
+    if (f.step === "Received") return `📥 Received${d} — send to customs`;
+    return "";
+  };
   sections.push({
-    key: "titles", title: "📑 Titles missing", note: "Open orders marked No Title or Pending.",
+    key: "titles", title: "📑 Titles missing", note: "Open orders marked No Title or Pending. Cars with nothing sent come first; shipped = in the mail; received = ready to send to customs.",
     cols: ["Order", ...BL, "Customer", "Vehicle", "Status"],
-    rows: noTitle.map(o => row(o, [o.customerName || "—", vehicleOf(o), `${o.titleStatus} · ${o.status}`])),
+    rows: noTitle.map(o => row(o, [o.customerName || "—", vehicleOf(o), [`${o.titleStatus} · ${o.status}`, flowText(o)].filter(Boolean).join(" · ")])),
   });
 
   // 6. Cotonou with no CTN
@@ -151,7 +162,7 @@ async function buildDigest() {
   });
 
   // 9. Open problems / holds
-  const inTitles = new Set(noTitle.map(o => String(o._id)));   // already listed under Titles missing
+  const inTitles = new Set(noTitleAll.map(o => String(o._id)));   // already listed under Titles missing
   const holds = orders.flatMap(o => (o.holds || []).filter(h => !h.resolvedAt).map(h => ({ o, h })))
     .filter(({ o, h }) => !(inTitles.has(String(o._id)) && (h.holdType === "No Title" || /NO\s*TITLE/i.test(h.note || ""))))
     .sort((a, b) => new Date(a.h.createdAt) - new Date(b.h.createdAt));

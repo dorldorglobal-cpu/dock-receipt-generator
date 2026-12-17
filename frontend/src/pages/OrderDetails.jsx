@@ -5,6 +5,7 @@ import { findTowRate } from "../lib/towRates";
 import { portLineFromDelivery, lineFromText, polFromText, pickTerminal } from "../lib/ports";
 import { VendorAcct } from "../components/VendorAcct";
 import CdListingButton from "../components/CdListingButton";
+import TitleFlow from "../components/TitleFlow";
 
 // Order dates are stored as "11/30/2026" (M/D/YYYY); date inputs need "2026-11-30".
 const toISODate = (s) => {
@@ -3570,6 +3571,7 @@ export default function OrderDetails() {
               Title: {order.titleStatus || "—"}
             </span>
           </div>
+          <TitleFlow order={order} api={API} onSaved={fetchOrder} />
         </section>
 
         {/* Shipment — route big + bold */}

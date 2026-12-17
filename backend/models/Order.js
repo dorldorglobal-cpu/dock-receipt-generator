@@ -198,6 +198,15 @@ const orderSchema = new mongoose.Schema(
       default: "Pending",
     },
 
+    // Where the physical title is: "" = not sent yet · "Shipped to us" (auction → us, with tracking) ·
+    // "Received" (in our hands) · "Sent to customs" (we mailed it on). Separate from titleStatus on purpose.
+    titleFlow: {
+      step:     { type: String, enum: ["", "Shipped to us", "Received", "Sent to customs"], default: "" },
+      date:     { type: String, default: "" },   // YYYY-MM-DD the step happened
+      tracking: { type: String, default: "" },
+      updatedAt: { type: Date },
+    },
+
     status: {
       type: String,
       default: "New Order",

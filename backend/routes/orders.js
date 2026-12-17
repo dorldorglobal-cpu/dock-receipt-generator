@@ -702,6 +702,7 @@ router.put("/:id", async (req, res) => {
     const oldStatus      = order.status;
     const oldTitleStatus = order.titleStatus;
     const oldArrival     = order.arrivalDate;
+    const oldFlowStep    = order.titleFlow?.step || "";
     const oldSail        = { vessel: order.vessel, voyage: order.voyage, pol: order.pol, pod: order.pod };
 
     // Never let an empty string from the frontend clobber a value already in the DB.
@@ -715,7 +716,12 @@ router.put("/:id", async (req, res) => {
     delete safeBody.customerNotices; // a stale edit form must not reset what was already emailed
     delete safeBody.postFlagClearedAt;
     delete safeBody.cdManual; // set only by the CD Listing buttons
+    if (safeBody.titleFlow) safeBody.titleFlow = { ...safeBody.titleFlow, updatedAt: new Date() };
     Object.assign(order, safeBody);
+    if (req.body.titleFlow && (req.body.titleFlow.step || "") !== oldFlowStep) {
+      const f = req.body.titleFlow;
+      addTimeline(order, "Title Journey", `Title: ${oldFlowStep || "not sent"} → ${f.step || "not sent"}${f.date ? ` (${f.date})` : ""}${f.tracking ? ` · trk ${f.tracking}` : ""}`);
+    }
     if (req.body.charges) order.markModified("charges");
 
     // Delivery location changed but the name/address still describe the old place →
