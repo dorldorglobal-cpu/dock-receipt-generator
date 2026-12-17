@@ -25,7 +25,10 @@ function namedWarehouse(subject, body) {
 function readNote(subject, body) {
   if (NOT_PICKUPS.test(subject || "")) return null;
   const words = `${subject}\n${body}`;
-  const forwarded = /^\s*fwd?\s*:/i.test(subject || "") ? readPin(String(body).replace(/^.*(Forwarded message|From:).*$/gim, "")) : "";
+  // A forward's content sits under a "From:" header, which readPin treats as quoted; the
+  // subject doesn't always keep its "Fwd:" (it gets retyped to add the warehouse)
+  const isForward = /^\s*fwd?\s*:/i.test(subject || "") || /-{5,}\s*Forwarded message/i.test(body || "");
+  const forwarded = isForward ? readPin(String(body).replace(/^.*(Forwarded message|From:).*$/gim, "")) : "";
   const pin = readPin(words) || barePin(body) || forwarded;
   const pod = ((words.match(PORTS) || [])[1] || "").toUpperCase().replace(/APAPA|TINCAN/, "LAGOS");
   const shippingLine = /\b(SALLAUM|SALLUAM|SALAUM|SALUM)\b/i.test(words) ? "SALLAUM" : /\b(ACL|GRIMALDI)\b/i.test(words) ? "ACL" : "";
