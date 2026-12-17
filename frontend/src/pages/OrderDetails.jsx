@@ -71,6 +71,18 @@ const NO_SPLIT_FEES = feeRows.map(([k]) => k).filter(k => !SPLIT_FEES.includes(k
 // unless our real profit is already under $150 — then real cost. Same as backend ghanaTowAuto.
 const ghanaTowAuto = (sell, cost) => (sell > 0 && sell <= 500 ? Math.max(cost, sell - 150) : cost);
 
+// Driver fees are { description, amount: sell, cost }. Older ones have no cost
+// key: their amount is what the driver charged, with no sell price yet.
+const driverFeeCost = f => Number((f.cost === undefined ? f.amount : f.cost) || 0);
+const driverFeeSell = f => Number((f.cost === undefined ? 0 : f.amount) || 0);
+const driverFeeInvoiceItems = charges => (charges.driverFees || [])
+  .filter(f => driverFeeSell(f) > 0)
+  .map(f => ({ description: f.description, amount: String(driverFeeSell(f)) }));
+// Bill lines for the trucker: what the driver charges us
+const driverFeeBillItems = fees => (fees || [])
+  .filter(f => driverFeeCost(f) > 0)
+  .map(f => ({ description: f.description, amount: driverFeeCost(f) }));
+
 // No Title delivery at the port — sell $75 everywhere. Cost: Sallaum $25 (Baltimore:
 // Tartan $75, APS/Tradepoint $47.50), ACL $30. Providence (Sallaum & ACL) takes no
 // units without a title → { providence: true }.
@@ -350,6 +362,7 @@ export default function OrderDetails() {
 
   const [showCosts, setShowCosts] = useState(false);
   const [showPnl, setShowPnl] = useState(false);
+  const [feeForm, setFeeForm] = useState(null); // driver fee modal: { index, description, cost, sell }
   const [editingGhana, setEditingGhana] = useState(null); // charges key base whose Ghana Cost is being edited
   const [charges, setCharges] = useState(defaultCharges);
 
@@ -1097,6 +1110,29 @@ export default function OrderDetails() {
     setMessage("Additional costs saved");
   };
 
+  const saveDriverFees = async (driverFees) => {
+    const res = await fetch(`${API}/api/orders/${id}`, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ charges: { ...charges, driverFees } }),
+    });
+    if (!res.ok) { setMessage("❌ Failed to save the fee"); return false; }
+    await fetchOrder();
+    return true;
+  };
+
+  const submitDriverFee = async (e) => {
+    e.preventDefault();
+    const { index, description, cost, sell } = feeForm;
+    if (!description.trim() || !(Number(cost) > 0 || Number(sell) > 0)) {
+      alert("Enter a description and a cost or sell price.");
+      return;
+    }
+    const fee = { description: description.trim(), amount: Number(sell) || 0, cost: Number(cost) || 0 };
+    const list = [...(charges.driverFees || [])];
+    if (index === null) list.push(fee); else list[index] = fee;
+    if (await saveDriverFees(list)) setFeeForm(null);
+  };
+
   const openInvoiceModal = () => {
     const items = [];
 
@@ -1134,6 +1170,8 @@ export default function OrderDetails() {
         items.push({ description: desc, amount: charges[key] });
       }
     });
+
+    items.push(...driverFeeInvoiceItems(charges));
 
     if (charges.discount && Number(charges.discount) !== 0) {
       items.push({ description: charges.discountDesc || "Discount", amount: charges.discount });
@@ -3102,7 +3140,8 @@ export default function OrderDetails() {
             const curOcn  = Number(charges.oceanFreight || 0);
             const curFees = feeRows.reduce((s,[k]) => s + Number(charges[k]||0), 0);
             const curDisc = Number(charges.discount || 0);
-            const curSell = curTow + curExtraTows + curOcn + curFees + curDisc;
+            const curDriver = (charges.driverFees || []).reduce((s,f) => s + driverFeeSell(f), 0);
+            const curSell = curTow + curExtraTows + curOcn + curFees + curDriver + curDisc;
             const invTotal = Number(inv.total || 0);
             const outOfSync = inv.status !== "paid" && Math.abs(curSell - invTotal) >= 0.01;
 
@@ -3129,6 +3168,7 @@ export default function OrderDetails() {
                   items.push({ description: desc, amount: String(charges[key]) });
                 }
               });
+              items.push(...driverFeeInvoiceItems(charges));
               if (curDisc && Number(curDisc) !== 0)
                 items.push({ description: charges.discountDesc || "Discount", amount: String(curDisc) });
 
@@ -3507,18 +3547,7 @@ export default function OrderDetails() {
             <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom: 8 }}>
               <span style={{ fontSize: 11, fontWeight: 700, textTransform:"uppercase",
                 letterSpacing:"0.07em", color:"var(--text-muted)" }}>Driver Fees</span>
-              <button onClick={async () => {
-                const desc = window.prompt("Fee description (e.g. Storage, Tire Change, Cleaning):");
-                if (!desc) return;
-                const amt = window.prompt("Amount ($):");
-                if (!amt || isNaN(parseFloat(amt))) return;
-                const newFees = [...(charges.driverFees || []), { description: desc.trim(), amount: parseFloat(amt) }];
-                await fetch(`${API}/api/orders/${id}`, {
-                  method: "PUT", headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ charges: { ...charges, driverFees: newFees } }),
-                });
-                fetchOrder();
-              }} style={{ fontSize: 11, padding:"3px 10px", borderRadius: 6, border:"none",
+              <button onClick={() => setFeeForm({ index: null, description: "", cost: "", sell: "" })} style={{ fontSize: 11, padding:"3px 10px", borderRadius: 6, border:"none",
                 background:"rgba(96,165,250,0.15)", color:"#60a5fa", cursor:"pointer", fontWeight:600 }}>
                 + Add Fee
               </button>
@@ -3532,17 +3561,17 @@ export default function OrderDetails() {
                     padding:"6px 10px", borderRadius: 7,
                     background:"var(--bg-panel)", border:"1px solid var(--border)" }}>
                     <span style={{ flex:1, fontSize:13 }}>{fee.description}</span>
-                    <span style={{ fontSize:13, fontWeight:700, color:"var(--text-primary)" }}>
-                      ${Number(fee.amount).toFixed(2)}
+                    <span style={{ fontSize:12, color:"var(--text-muted)" }}>
+                      Cost ${driverFeeCost(fee).toFixed(2)}
                     </span>
-                    <button onClick={async () => {
-                      const newFees = (charges.driverFees || []).filter((_, i) => i !== idx);
-                      await fetch(`${API}/api/orders/${id}`, {
-                        method:"PUT", headers:{"Content-Type":"application/json"},
-                        body: JSON.stringify({ charges: { ...charges, driverFees: newFees } }),
-                      });
-                      fetchOrder();
-                    }} style={{ fontSize:11, background:"none", border:"none", color:"var(--text-muted)",
+                    <span style={{ fontSize:13, fontWeight:700, color:"var(--text-primary)" }}>
+                      {driverFeeSell(fee) > 0 ? `Sell $${driverFeeSell(fee).toFixed(2)}` : "No sell price"}
+                    </span>
+                    <button onClick={() => setFeeForm({ index: idx, description: fee.description,
+                      cost: String(driverFeeCost(fee) || ""), sell: String(driverFeeSell(fee) || "") })}
+                      style={{ fontSize:11, background:"none", border:"none", color:"#60a5fa",
+                        cursor:"pointer", padding:"0 4px" }} title="Edit">✏️</button>
+                    <button onClick={() => saveDriverFees((charges.driverFees || []).filter((_, i) => i !== idx))} style={{ fontSize:11, background:"none", border:"none", color:"var(--text-muted)",
                       cursor:"pointer", padding:"0 4px" }} title="Remove">✕</button>
                   </div>
                 ))}
@@ -3825,13 +3854,13 @@ export default function OrderDetails() {
                     const data = await res.json();
                     if (!res.ok) throw new Error(data.error || "Parse failed");
                     // Inject driver fees as extra line items on the first dispatch row
-                    const driverFees = (order.charges?.driverFees || []);
+                    const driverFees = driverFeeBillItems(order.charges?.driverFees);
                     if (driverFees.length > 0) {
                       const rows = Array.isArray(data) ? data : (data.rows || []);
                       if (rows.length > 0) {
                         rows[0].lineItems = [
                           ...(rows[0].lineItems || []),
-                          ...driverFees.map(f => ({ description: f.description, amount: f.amount })),
+                          ...driverFees,
                         ];
                       }
                     }
@@ -4110,8 +4139,11 @@ export default function OrderDetails() {
         const feeCostTotal = activeFeeRows.reduce((s,[key]) => s + Number(charges[key+"Cost"]||0), 0);
         // Discount — synced from the Invoices tab edit modal; stored as a negative amount
         const discountAmt = Number(charges.discount || 0);
-        const totSell   = towSell + extraTowSell + ocnSell + feeTotal + discountAmt;
-        const totCost   = towCost + extraTowCost + ocnCost + feeCostTotal;
+        const drvFees     = charges.driverFees || [];
+        const drvSell     = drvFees.reduce((s,f) => s + driverFeeSell(f), 0);
+        const drvCost     = drvFees.reduce((s,f) => s + driverFeeCost(f), 0);
+        const totSell   = towSell + extraTowSell + ocnSell + feeTotal + drvSell + discountAmt;
+        const totCost   = towCost + extraTowCost + ocnCost + feeCostTotal + drvCost;
         const totProfit = totSell - totCost;
         // Ghana orders: additional fees (all but non-runner / forklift) are charged
         // to Ghana 100% and stay out of the freight profit split. Fee profit is not shown —
@@ -4134,7 +4166,7 @@ export default function OrderDetails() {
           const sl = Math.max(0, Number(charges[k]||0)), c = Number(charges[k+"Cost"]||0);
           return gVal(k, NO_SPLIT_FEES.includes(k) ? Math.max(sl, c) : c);
         };
-        const ghanaCost = gVal("towing", ghanaTowAuto(towSell, towCost)) + extraTowCost + gVal("ocean", ocnCost)
+        const ghanaCost = gVal("towing", ghanaTowAuto(towSell, towCost)) + extraTowCost + drvCost + gVal("ocean", ocnCost)
           + activeFeeRows.reduce((s,[k]) => s + gFee(k), 0);
         const splitProfit = totSell - ghanaCost;
         // Fees that cost more than we charged — flagged so the sell gets raised
@@ -4569,6 +4601,31 @@ export default function OrderDetails() {
                     </tr>
                   );
                 })}
+                {drvFees.map((f, fi) => {
+                  const sell = driverFeeSell(f), cost = driverFeeCost(f);
+                  return (
+                    <tr key={`drv-${fi}`} style={{ borderBottom:"1px solid var(--border)" }}>
+                      <td style={{ padding:"5px 8px", color:"var(--text-secondary)", fontStyle:"italic" }}>{f.description}</td>
+                      <td style={{ textAlign:"right", padding:"5px 8px", color:"var(--accent)", fontWeight:700 }}>
+                        {sell > 0 ? fmt(sell) : <span style={{ color:"var(--text-muted)" }}>—</span>}
+                      </td>
+                      <td style={{ textAlign:"right", padding:"5px 8px", color:"#f87171", fontWeight:700 }}>
+                        {cost > 0 ? fmt(cost) : <span style={{ color:"var(--text-muted)" }}>—</span>}
+                      </td>
+                      {gCell(cost)}
+                      <td style={{ textAlign:"right", padding:"5px 8px", fontWeight:700, color:pClr(sell-cost) }}>
+                        {pStr(sell-cost)}{pPct(sell-cost, sell)}
+                      </td>
+                      <td style={{ textAlign:"center", padding:"4px 6px" }}>
+                        <button title="Edit fee"
+                          onClick={() => setFeeForm({ index: fi, description: f.description, cost: String(cost || ""), sell: String(sell || "") })}
+                          style={{ background:"none", border:"none", cursor:"pointer", color:"#60a5fa", fontSize:12, padding:"2px 4px" }}>
+                          ✏️
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {/* Discount — read-only here; edit it via the Invoices tab's Edit modal */}
                 {discountAmt !== 0 && (
                   <tr style={{ borderBottom:"1px solid var(--border)" }}>
@@ -4658,11 +4715,12 @@ export default function OrderDetails() {
         const plOcnSell = Number(charges.oceanFreight || 0);
         const plFeeRows = feeRows.filter(([k]) => Number(charges[k] || 0) > 0);
         const plFeeRev  = plFeeRows.reduce((s,[k]) => s + Number(charges[k]||0), 0);
-        const plRev     = plTowSell + plOcnSell + plFeeRev;
+        const plDrv     = charges.driverFees || [];
+        const plRev     = plTowSell + plOcnSell + plFeeRev + plDrv.reduce((s,f) => s + driverFeeSell(f), 0);
         const plTowCost = Number(charges.towingCost || 0);
         const plOcnCost = Number(charges.oceanCost  || 0);
         const plFeeCost = plFeeRows.reduce((s,[k]) => s + Number(charges[k+"Cost"]||0), 0);
-        const plExp     = plTowCost + plOcnCost + plFeeCost;
+        const plExp     = plTowCost + plOcnCost + plFeeCost + plDrv.reduce((s,f) => s + driverFeeCost(f), 0);
         const plNet     = plRev - plExp;
         const plMargin  = plRev > 0 ? ((plNet / plRev) * 100).toFixed(1) : "0.0";
         // Ghana split (same as the internal charges table): sell − Ghana Cost
@@ -4677,8 +4735,10 @@ export default function OrderDetails() {
           const xt = Array.isArray(charges.extraTows) ? charges.extraTows : [];
           const fees = feeRows.filter(([k]) => n(charges[k]) > 0 || n(charges[k + "Cost"]) > 0);
           const sell = n(charges.towingCharge) + n(charges.oceanFreight) + xt.reduce((s,t) => s + n(t.amount), 0)
+            + (charges.driverFees || []).reduce((s,f) => s + driverFeeSell(f), 0)
             + fees.reduce((s,[k]) => s + n(charges[k]), 0) + n(charges.discount);
           const gCost = gv("towing", ghanaTowAuto(n(charges.towingCharge), n(charges.towingCost))) + gv("ocean", n(charges.oceanCost)) + xt.reduce((s,t) => s + n(t.cost), 0)
+            + (charges.driverFees || []).reduce((s,f) => s + driverFeeCost(f), 0)
             + fees.reduce((s,[k]) => { const sl = Math.max(0, n(charges[k])), c = n(charges[k+"Cost"]);
                 return s + gv(k, NO_SPLIT_FEES.includes(k) ? Math.max(sl, c) : c); }, 0);
           return { sell, ghanaCost: gCost, split: sell - gCost };
@@ -4719,6 +4779,7 @@ export default function OrderDetails() {
                   {plFeeRows.map(([k,lbl]) => (
                     <div key={k} style={rowStyle(true)}><span style={{fontSize:13,color:"var(--text-secondary)"}}>{lbl}</span><span style={{fontSize:13,fontFamily:"monospace"}}>{fm(Number(charges[k]||0))}</span></div>
                   ))}
+                  {plDrv.map((f,i) => driverFeeSell(f) > 0 && <div key={"di"+i} style={rowStyle(true)}><span style={{fontSize:13,color:"var(--text-secondary)"}}>{f.description}</span><span style={{fontSize:13,fontFamily:"monospace"}}>{fm(driverFeeSell(f))}</span></div>)}
                   {plRev === 0 && <div style={{fontSize:12,color:"var(--text-muted)",padding:"8px 0 8px 16px"}}>No revenue recorded</div>}
                   <div style={{borderTop:"1px solid var(--border)",marginTop:4}}/>
                   <div style={rowStyle(false)}><span style={{fontSize:13,fontWeight:700,color:"var(--text-secondary)"}}>Total Income</span><span style={{fontSize:13,fontWeight:700,color:"#34d399",fontFamily:"monospace"}}>{fm(plRev)}</span></div>
@@ -4729,6 +4790,7 @@ export default function OrderDetails() {
                   {plFeeRows.map(([k,lbl]) => Number(charges[k+"Cost"]||0) > 0 && (
                     <div key={k+"c"} style={rowStyle(true)}><span style={{fontSize:13,color:"var(--text-secondary)"}}>{lbl}</span><span style={{fontSize:13,fontFamily:"monospace"}}>{fm(Number(charges[k+"Cost"]||0))}</span></div>
                   ))}
+                  {plDrv.map((f,i) => driverFeeCost(f) > 0 && <div key={"dc"+i} style={rowStyle(true)}><span style={{fontSize:13,color:"var(--text-secondary)"}}>{f.description}</span><span style={{fontSize:13,fontFamily:"monospace"}}>{fm(driverFeeCost(f))}</span></div>)}
                   {plExp === 0 && <div style={{fontSize:12,color:"var(--text-muted)",padding:"8px 0 8px 16px"}}>No cost data entered</div>}
                   <div style={{borderTop:"1px solid var(--border)",marginTop:4}}/>
                   <div style={rowStyle(false)}><span style={{fontSize:13,fontWeight:700,color:"var(--text-secondary)"}}>Total Expenses</span><span style={{fontSize:13,fontWeight:700,color:"#f87171",fontFamily:"monospace"}}>{fm(plExp)}</span></div>
@@ -4779,6 +4841,7 @@ export default function OrderDetails() {
                   {plFeeRows.map(([k,lbl]) => Number(charges[k+"Cost"]||0) > 0 && (
                     <div key={k+"cc"} style={rowStyle(true)}><span style={{fontSize:13,color:"var(--text-secondary)"}}>{lbl}</span><span style={{fontSize:13,fontFamily:"monospace"}}>{fm(Number(charges[k+"Cost"]||0))}</span></div>
                   ))}
+                  {plDrv.map((f,i) => driverFeeCost(f) > 0 && <div key={"dc"+i} style={rowStyle(true)}><span style={{fontSize:13,color:"var(--text-secondary)"}}>{f.description}</span><span style={{fontSize:13,fontFamily:"monospace"}}>{fm(driverFeeCost(f))}</span></div>)}
                   {plExp === 0 && <div style={{fontSize:12,color:"var(--text-muted)",padding:"8px 0 8px 16px"}}>No cost data entered</div>}
                   <div style={{borderTop:"1px solid var(--border)",marginTop:4}}/>
                   <div style={rowStyle(false)}><span style={{fontSize:13,fontWeight:700,color:"var(--text-secondary)"}}>Total Expenses</span><span style={{fontSize:13,fontWeight:700,color:"#f87171",fontFamily:"monospace"}}>{fm(plExp)}</span></div>
@@ -6248,6 +6311,45 @@ export default function OrderDetails() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {feeForm && (
+        <div className="modal-backdrop" onClick={() => setFeeForm(null)}>
+          <form className="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={submitDriverFee} style={{ width: "520px" }}>
+            <h2 style={{ marginTop: 0 }}>{feeForm.index === null ? "Add Fee" : "Edit Fee"}</h2>
+            <div style={{ display:"grid", gridTemplateColumns:"minmax(0,1fr) 110px 110px", gap:8 }}>
+              {[
+                ["description", "Description", "e.g. Battery, Storage"],
+                ["cost", "Cost ($)", "0.00"],
+                ["sell", "Sell ($)", "0.00"],
+              ].map(([key, label, hint]) => (
+                <label key={key} style={{ display:"flex", flexDirection:"column", gap:4, fontSize:11, fontWeight:700,
+                  textTransform:"uppercase", color:"var(--text-muted)" }}>
+                  {label}
+                  <input
+                    autoFocus={key === "description"}
+                    type={key === "description" ? "text" : "number"}
+                    min={key === "description" ? undefined : "0"}
+                    step={key === "description" ? undefined : "0.01"}
+                    value={feeForm[key]}
+                    placeholder={hint}
+                    onChange={(e) => setFeeForm(f => ({ ...f, [key]: e.target.value }))}
+                    style={{ width:"100%", boxSizing:"border-box", padding:"8px 10px", borderRadius:8, fontSize:14,
+                      border:"1px solid var(--border)", background:"var(--bg-input)", color:"var(--text-primary)" }}
+                  />
+                </label>
+              ))}
+            </div>
+            <div style={{ display:"flex", justifyContent:"flex-end", gap:8, marginTop:16 }}>
+              <button type="button" onClick={() => setFeeForm(null)}
+                style={{ padding:"8px 16px", borderRadius:8, border:"1px solid var(--border)",
+                  background:"var(--bg-panel)", color:"var(--text-secondary)", cursor:"pointer" }}>Cancel</button>
+              <button type="submit"
+                style={{ padding:"8px 18px", borderRadius:8, border:"none",
+                  background:"#2563eb", color:"white", cursor:"pointer", fontWeight:700 }}>Save Fee</button>
+            </div>
+          </form>
         </div>
       )}
 

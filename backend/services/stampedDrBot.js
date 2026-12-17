@@ -161,7 +161,8 @@ async function makeBill(order, message, read = {}) {
   if (row.vin && order.vin && compareVin(row.vin, order.vin) === "mismatch") return `No bill: the dispatch sheet VIN ${row.vin} isn't this order's VIN.`;
   // The same extra driver fees the button adds
   const fees = order.charges?.driverFees || [];
-  row.lineItems = fees.map((f) => ({ description: f.description, amount: f.amount }));
+  // cost = what the driver charges; older fees only have amount
+  row.lineItems = fees.map((f) => ({ description: f.description, amount: f.cost ?? f.amount })).filter((l) => Number(l.amount) > 0);
   // No-title car delivered to a Baltimore terminal: add that terminal's fee (APS $47.50, Tartan $75)
   let feeNote = "";
   const noTitle = order.titleStatus === "No Title" || /NO TITLE/i.test(read.stampText || "");

@@ -1,4 +1,4 @@
-const { isGhanaOrder, splitProfit, ghanaCostDelta, ghanaSplit } = require("../utils/ghana");
+const { isGhanaOrder, splitProfit, ghanaCostDelta, ghanaSplit, driverFeeLines } = require("../utils/ghana");
 const express = require("express");
 const router  = express.Router();
 const Order   = require("../models/Order");
@@ -317,7 +317,7 @@ router.get("/profit-loss", async (req, res) => {
         const tow = Number(c.towingCharge || 0);
         const oce = Number(c.oceanFreight || 0);
         // Arrays (extra tows / driver fees) summed by amount — Number() of an array is NaN
-        const lists = [...(Array.isArray(c.extraTows) ? c.extraTows : []), ...(Array.isArray(c.driverFees) ? c.driverFees : [])];
+        const lists = [...(Array.isArray(c.extraTows) ? c.extraTows : []), ...driverFeeLines(c)];
         const oth = Object.entries(c)
           .filter(([k, v]) => !["towingCharge","oceanFreight"].includes(k) && !k.endsWith("Cost") && !k.endsWith("Desc") && !k.endsWith("Category") && typeof v !== "object")
           .reduce((s,[,v]) => s + (Number(v||0) || 0), 0)
@@ -409,7 +409,7 @@ router.get("/profit-loss-detail", async (req, res) => {
         const oce = Number(c.oceanFreight || 0);
         // Extra tows / driver fees are arrays of { amount, cost } — summed separately
         // (Number() of an array is NaN, which used to zero out the whole order).
-        const lists   = [...(Array.isArray(c.extraTows) ? c.extraTows : []), ...(Array.isArray(c.driverFees) ? c.driverFees : [])];
+        const lists   = [...(Array.isArray(c.extraTows) ? c.extraTows : []), ...driverFeeLines(c)];
         const oth = Object.entries(c)
           .filter(([k, v]) => !["towingCharge","oceanFreight"].includes(k) && !k.endsWith("Cost") && !k.endsWith("Desc") && !k.endsWith("Category") && typeof v !== "object")
           .reduce((s,[,v]) => s + (Number(v||0) || 0), 0)

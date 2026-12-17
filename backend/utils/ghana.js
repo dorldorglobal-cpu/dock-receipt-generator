@@ -75,11 +75,18 @@ function isGhanaOrder(o = {}) {
   return isGhanaCustomer(o.customerName) || String(o.source || "").toUpperCase() === "GHANA OFFICE" || GHANA_POD.test(String(o.pod || ""));
 }
 
+// Driver fees as { amount: sell, cost }. Older ones have no cost key: their
+// amount is what the driver charged, not a sell price.
+function driverFeeLines(charges = {}) {
+  const fees = Array.isArray(charges.driverFees) ? charges.driverFees : [];
+  return fees.map((f) => (f?.cost === undefined ? { ...f, amount: 0, cost: f?.amount } : f));
+}
+
 // Ghana split for one order from its charges — same numbers as the order page:
 // sell = every charge; ghanaCost = real cost adjusted by ghanaCostDelta.
 function ghanaSplit(charges = {}) {
   const n = v => Number(v || 0) || 0;
-  const lists = [...(Array.isArray(charges.extraTows) ? charges.extraTows : []), ...(Array.isArray(charges.driverFees) ? charges.driverFees : [])];
+  const lists = [...(Array.isArray(charges.extraTows) ? charges.extraTows : []), ...driverFeeLines(charges)];
   let sell = 0, cost = 0;
   for (const [k, v] of Object.entries(charges)) {
     if (typeof v === "object" || k.endsWith("Desc") || k.endsWith("Category")) continue;
@@ -91,4 +98,4 @@ function ghanaSplit(charges = {}) {
   return { sell, cost, ghanaCost, split: sell - ghanaCost };
 }
 
-module.exports = { ghanaTowAuto, isGhanaCustomer, isGhanaOrder, NO_SPLIT_FEES, isNoSplitItem, splitProfit, ghanaCostDelta, ghanaSplit };
+module.exports = { ghanaTowAuto, isGhanaCustomer, isGhanaOrder, NO_SPLIT_FEES, isNoSplitItem, splitProfit, ghanaCostDelta, ghanaSplit, driverFeeLines };
