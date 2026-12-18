@@ -177,9 +177,7 @@ async function buildDigest() {
   return { date: today, sections };
 }
 
-const MAX_ROWS_EMAIL = 25;
-
-function digestHtml({ date, sections }, appUrl = "", MAX_ROWS = MAX_ROWS_EMAIL) {
+function digestHtml({ date, sections }, appUrl = "") {
   const link = (r) => r.orderId && appUrl ? `<a href="${esc(appUrl)}/orders/${esc(r.orderId)}" style="color:#2563eb;text-decoration:none">${esc(r.ref || "—")}</a>` : esc(r.ref || "—");
   const td = "padding:5px 8px;border-bottom:1px solid #eee;vertical-align:top";
   const withItems = sections.filter(s => s.rows.length);
@@ -189,9 +187,8 @@ function digestHtml({ date, sections }, appUrl = "", MAX_ROWS = MAX_ROWS_EMAIL) 
     <div style="color:#666;font-size:12px;margin-bottom:6px">${esc(s.note)}</div>${s.legend ? `<div style="font-size:12px;margin-bottom:6px">${esc(s.legend)}</div>` : ""}
     <table style="border-collapse:collapse;font-size:13px;width:100%">
       <tr style="background:#f4f4f4">${s.cols.map(c => `<th style="padding:5px 8px;text-align:left;font-size:11px;color:#555">${esc(c)}</th>`).join("")}</tr>
-      ${s.rows.slice(0, MAX_ROWS).map(r => `<tr${r.bg ? ` style="background:${r.bg}"` : ""}><td style="${td};white-space:nowrap">${link(r)}</td>${r.cells.map(c => `<td style="${td}">${esc(c)}</td>`).join("")}</tr>`).join("")}
-    </table>
-    ${s.rows.length > MAX_ROWS ? `<div style="font-size:12px;color:#888;margin-top:4px">+ ${s.rows.length - MAX_ROWS} more</div>` : ""}`).join("");
+      ${s.rows.map(r => `<tr${r.bg ? ` style="background:${r.bg}"` : ""}><td style="${td};white-space:nowrap">${link(r)}</td>${r.cells.map(c => `<td style="${td}">${esc(c)}</td>`).join("")}</tr>`).join("")}
+    </table>`).join("");
   const day = date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
   return `<div style="font-family:Arial,sans-serif;color:#111;max-width:860px">
     <h2 style="margin:0 0 4px">☀️ Today's ops — ${esc(day)}</h2>
